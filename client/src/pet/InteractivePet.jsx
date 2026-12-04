@@ -342,6 +342,51 @@ export function OutfitIcon({ item, size = 40 }) {
   );
 }
 
+export function getPetStage(streakDays = 0, level = 1) {
+  if (streakDays >= 100) {
+    return {
+      name: 'Mythic Nooki',
+      body: '#fde047',
+      shade: '#f59e0b',
+      earInner: '#fef9c3',
+      flame: '#f43f5e',
+      wings: true,
+      wisps: true,
+    };
+  }
+  if (streakDays >= 30 || level >= 10) {
+    return {
+      name: 'Mystic Nooki',
+      body: '#a5b4fc',
+      shade: '#818cf8',
+      earInner: '#e0e7ff',
+      flame: '#38bdf8',
+      wings: false,
+      wisps: true,
+    };
+  }
+  if (streakDays >= 7 || level >= 4) {
+    return {
+      name: 'Flame Nooki',
+      body: '#fda4af',
+      shade: '#fb7185',
+      earInner: '#ffe4e6',
+      flame: '#fb923c',
+      wings: false,
+      wisps: false,
+    };
+  }
+  return {
+    name: 'Baby Nooki',
+    body: '#fde68a',
+    shade: '#f59e0b',
+    earInner: '#fef3c7',
+    flame: '#fb923c',
+    wings: false,
+    wisps: false,
+  };
+}
+
 export default function InteractivePet({ equipped = {}, level = 1, streakDays = 0, onTap }) {
   const [happy, setHappy] = useState(false);
   const [blink, setBlink] = useState(false);
@@ -372,13 +417,7 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
   const bodyItem = OUTFIT_MAP.get(equipped?.body);
   const handItem = OUTFIT_MAP.get(equipped?.hand);
 
-  // Warna maskot Nookly yang lucu (berubah hangat ke emas saat streak tinggi)
-  const tone =
-    streakDays >= 30
-      ? { body: '#ffd166', shade: '#f4a261', ear: '#ffb703' }
-      : level >= 5
-        ? { body: '#cdbcff', shade: '#ab97f2', ear: '#b9a5fb' }
-        : { body: '#ffb199', shade: '#f4957c', ear: '#ff9f86' };
+  const stage = getPetStage(streakDays, level);
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none">
@@ -426,18 +465,65 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
           {/* Aura */}
           <AuraLayer item={auraItem} />
 
+          {/* Sayap evolusi Mythic (100+ hari) */}
+          {stage.wings && (
+            <g opacity="0.9">
+              <motion.path
+                d="M 24 68 Q 2 48 12 78 Q 18 86 30 80 Z"
+                fill="#fef08a"
+                stroke="#f59e0b"
+                strokeWidth="1.5"
+                animate={{ rotate: [-4, 6, -4] }}
+                transition={{ repeat: Infinity, duration: 1.6 }}
+                style={{ transformOrigin: '28px 74px' }}
+              />
+              <motion.path
+                d="M 96 68 Q 118 48 108 78 Q 102 86 90 80 Z"
+                fill="#fef08a"
+                stroke="#f59e0b"
+                strokeWidth="1.5"
+                animate={{ rotate: [4, -6, 4] }}
+                transition={{ repeat: Infinity, duration: 1.6 }}
+                style={{ transformOrigin: '92px 74px' }}
+              />
+            </g>
+          )}
+
           {/* Bayangan lantai */}
           <ellipse cx="60" cy="108" rx="28" ry="5" fill="#000" opacity="0.16" />
 
-          {/* Telinga, Kaki, Tangan & Badan Mochi-Bear khas Nookly */}
-          <circle cx="30" cy="40" r="10" fill={tone.ear} />
-          <circle cx="90" cy="40" r="10" fill={tone.ear} />
-          <ellipse cx="42" cy="100" rx="11" ry="6" fill={tone.shade} />
-          <ellipse cx="78" cy="100" rx="11" ry="6" fill={tone.shade} />
-          <ellipse cx="21" cy="78" rx="7" ry="10" fill={tone.shade} />
-          <ellipse cx="99" cy="78" rx="7" ry="10" fill={tone.shade} />
-          <ellipse cx="60" cy="66" rx="40" ry="36" fill={tone.body} />
-          <ellipse cx="48" cy="48" rx="14" ry="7" fill="#fff" opacity="0.28" />
+          {/* Ekor Kitty-Fox yang bergoyang */}
+          <motion.path
+            d="M 24 88 Q 6 76 12 58 Q 18 52 24 64 Q 26 76 32 86 Z"
+            fill={stage.shade}
+            animate={{ rotate: [-6, 8, -6] }}
+            transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
+            style={{ transformOrigin: '28px 86px' }}
+          />
+          <circle cx="15" cy="60" r="4" fill={stage.flame} opacity="0.9" />
+
+          {/* Telinga Lancip Kitty/Fox (berbeda jauh dari beruang mood!) */}
+          <polygon points="27,48 24,20 46,35" fill={stage.body} stroke={stage.shade} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="29,43 27,26 41,36" fill={stage.earInner} />
+          <polygon points="93,48 96,20 74,35" fill={stage.body} stroke={stage.shade} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="91,43 93,26 79,36" fill={stage.earInner} />
+
+          {/* Kaki & Tangan Imut */}
+          <ellipse cx="44" cy="100" rx="10" ry="5.5" fill={stage.shade} />
+          <ellipse cx="76" cy="100" rx="10" ry="5.5" fill={stage.shade} />
+          <ellipse cx="22" cy="78" rx="6.5" ry="9" fill={stage.shade} />
+          <ellipse cx="98" cy="78" rx="6.5" ry="9" fill={stage.shade} />
+
+          {/* Badan Bulat Pet */}
+          <ellipse cx="60" cy="67" rx="38" ry="34" fill={stage.body} />
+          <ellipse cx="60" cy="79" rx="22" ry="16" fill={stage.earInner} opacity="0.65" />
+          <ellipse cx="47" cy="49" rx="13" ry="6" fill="#fff" opacity="0.32" />
+
+          {/* Api Streak kecil di dada (tanda evolusi) */}
+          <path
+            d="M 60 83 C 64 83, 66 88, 63 92 C 61 94, 59 94, 57 92 C 54 88, 56 83, 60 83 Z"
+            fill={stage.flame}
+          />
 
           {/* Mata & Pipi */}
           {happy ? (
@@ -459,13 +545,30 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
             </g>
           )}
 
-          {/* Pipi & Mulut */}
-          <ellipse cx="35" cy="75" rx="7" ry="4.5" fill="#ff8fa3" opacity="0.55" />
-          <ellipse cx="85" cy="75" rx="7" ry="4.5" fill="#ff8fa3" opacity="0.55" />
+          {/* Pipi & Mulut Kitty (:3) */}
+          <ellipse cx="35" cy="73" rx="6.5" ry="4" fill="#ff8fa3" opacity="0.6" />
+          <ellipse cx="85" cy="73" rx="6.5" ry="4" fill="#ff8fa3" opacity="0.6" />
+          <ellipse cx="60" cy="69" rx="3" ry="2.2" fill={INK} />
           {happy ? (
-            <path d="M 49 74 Q 60 88 71 74 Z" fill="#8a3548" />
+            <path d="M 52 72 Q 60 84 68 72 Z" fill="#8a3548" />
           ) : (
-            <path d="M 52 76 Q 60 81 68 76" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+            <path d="M 52 73 Q 56 77 60 72 Q 64 77 68 73" fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
+          )}
+
+          {/* Wisp api melayang untuk Mystic & Mythic (30+ hari) */}
+          {stage.wisps && (
+            <>
+              <motion.circle
+                cx="16" cy="40" r="4" fill={stage.flame}
+                animate={{ y: [0, -6, 0], opacity: [0.6, 1, 0.6] }}
+                transition={{ repeat: Infinity, duration: 1.8 }}
+              />
+              <motion.circle
+                cx="104" cy="40" r="4" fill={stage.flame}
+                animate={{ y: [0, -6, 0], opacity: [0.6, 1, 0.6] }}
+                transition={{ repeat: Infinity, duration: 1.8, delay: 0.9 }}
+              />
+            </>
           )}
 
           {/* Layer Outfit */}

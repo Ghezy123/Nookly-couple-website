@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Flame, Gamepad2, Images, MessageCircleHeart, Shirt, Sparkles } from 'lucide-react';
 import DuoMoodWidget from '../components/DuoMoodWidget.jsx';
 import InviteCard from '../shell/InviteCard.jsx';
-import InteractivePet from '../pet/InteractivePet.jsx';
+import InteractivePet, { getPetStage } from '../pet/InteractivePet.jsx';
 
 const greet = () => { const h = new Date().getHours(); return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 19 ? 'Selamat sore' : 'Selamat malam'; };
 const SHORTCUTS = [
@@ -35,7 +35,7 @@ export default function Home({ info, pet, onChangeMood, onOpenPet, go }) {
           <div className="flex-1 w-full space-y-2.5 text-center sm:text-left">
             <div className="flex items-center justify-center sm:justify-between gap-2">
               <div>
-                <div className="text-xs opacity-70 font-semibold">{pet.petName} • Lv.{pet.level}</div>
+                <div className="text-xs opacity-70 font-semibold">{pet.petName} • Lv.{pet.level} ({getPetStage(pet.streakDays, pet.level).name})</div>
                 <div className="text-2xl font-black flex items-center justify-center sm:justify-start gap-1">
                   <span>{pet.streakDays} Hari</span>
                   <Flame size={22} className="text-amber-400 fill-amber-400" />
