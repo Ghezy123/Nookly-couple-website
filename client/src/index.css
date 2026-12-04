@@ -3,6 +3,26 @@
 @tailwind utilities;
 
 html, body, #root { min-height: 100%; margin: 0; overscroll-behavior: none; }
+
+/* Scrollbar tipis & transparan agar menyatu dengan tema */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 160, 175, 0.35) transparent;
+}
+*::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(180, 160, 175, 0.35);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(180, 160, 175, 0.55);
+}
 /* Seluruh warna UI berasal dari variabel CSS yang diset di .hub-root (lihat theme/settings.js). Palet inti: krem + coral + lilac. */
 @layer components {
   .hub-root { min-height: 100vh; background: var(--bg); background-attachment: fixed; background-size: cover; color: var(--fg); font-family: 'Plus Jakarta Sans', 'Nunito', system-ui, sans-serif; }

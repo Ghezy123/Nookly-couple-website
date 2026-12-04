@@ -117,7 +117,7 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto pr-0.5 space-y-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pr-1 space-y-4">
           {/* Streak Header + Interactive Pet */}
           <div className="rounded-3xl p-4 bg-black/15 border border-white/10 text-center space-y-2 relative">
             <div className="flex items-center justify-between">
@@ -254,12 +254,15 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                     return (
                       <div
                         key={days}
-                        className={`rounded-2xl py-2 text-center border ${
-                          unlocked ? 'badge border-transparent' : 'chip opacity-45 border-[var(--border)]'
+                        className={`rounded-2xl py-2 px-1 flex flex-col items-center justify-center border ${
+                          unlocked
+                            ? 'badge border-transparent'
+                            : 'border-[var(--border)] opacity-50'
                         }`}
+                        style={unlocked ? undefined : { background: 'var(--chip)' }}
                       >
-                        <div className="text-sm">🔥</div>
-                        <div className="text-[11px] font-black">{days}d</div>
+                        <div className="text-sm leading-none mb-1">🔥</div>
+                        <div className="text-[11px] font-black leading-none">{days}d</div>
                       </div>
                     );
                   })}
