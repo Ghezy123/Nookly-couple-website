@@ -403,7 +403,7 @@ export default function SettingsModal({
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
+                  <div className="grid grid-cols-2 gap-2.5 max-h-56 overflow-y-auto p-1 pr-1.5">
                     {filtered.map((p) => {
                       const selected =
                         settings.presetId === p.id ||
@@ -414,7 +414,7 @@ export default function SettingsModal({
                           onClick={() => selectPreset(p)}
                           className={`relative h-14 rounded-2xl p-3 text-left overflow-hidden active:scale-95 transition-all ${
                             selected
-                              ? 'ring-2 ring-[var(--accent)] shadow-md'
+                              ? 'border-2 border-[var(--accent)] ring-2 ring-[var(--accent)]/35 shadow-md'
                               : 'border border-[var(--border)]'
                           }`}
                           style={{
