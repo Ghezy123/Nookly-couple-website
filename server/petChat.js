@@ -11,9 +11,9 @@ const wibYesterday = (ts = now()) => wibDate(ts - 86400000);
 const wibMonth = (ts = now()) => wibDate(ts).slice(0, 7);
 
 export const QUEST_REWARDS = {
-  chat: { coins: 15, growth: 10 },
+  chat: { coins: 25, growth: 20 },
   photo: { coins: 30, growth: 25 },
-  mood: { coins: 15, growth: 10 },
+  mood: { coins: 20, growth: 15 },
   play: { coins: 25, growth: 20 },
   duo: { coins: 20, growth: 15 },
 };
@@ -185,9 +185,12 @@ export function mountPetChat(app) {
 
     const slot = getSlot(req.user.couple_id, req.user.id);
     const p = loadOrInitPet(req.user.couple_id);
+    if ((questId === 'chat' || questId === 'duo') && (p.row.active_a_date !== p.today || p.row.active_b_date !== p.today)) {
+      return bad(res, 'Kalian berdua harus sama-sama chat hari ini terlebih dahulu');
+    }
     const todayClaims = { ...(p.claims[p.today] || {}) };
-    const claimKey = questId === 'duo' ? 'duo' : `${questId}_${slot}`;
-    if (todayClaims[claimKey]) return bad(res, 'Quest sudah diklaim hari ini');
+    const claimKey = questId; // Quest bersama 2 arah (shared per couple)
+    if (todayClaims[claimKey]) return bad(res, 'Quest bersama sudah diklaim hari ini');
 
     todayClaims[claimKey] = true;
     const nextClaims = { [p.today]: todayClaims }; // simpan hari ini agar JSON tetap ringkas

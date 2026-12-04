@@ -187,9 +187,9 @@ BEGIN
   v_slot := public._nookly_user_slot(v_me.couple_id, v_me.id);
   v_today := to_char(to_timestamp((p_now / 1000.0) + 25200), 'YYYY-MM-DD');
 
-  IF p_quest_id = 'chat' THEN v_coins := 15; v_growth_add := 10;
+  IF p_quest_id = 'chat' THEN v_coins := 25; v_growth_add := 20;
   ELSIF p_quest_id = 'photo' THEN v_coins := 30; v_growth_add := 25;
-  ELSIF p_quest_id = 'mood' THEN v_coins := 15; v_growth_add := 10;
+  ELSIF p_quest_id = 'mood' THEN v_coins := 20; v_growth_add := 15;
   ELSIF p_quest_id = 'play' THEN v_coins := 25; v_growth_add := 20;
   ELSIF p_quest_id = 'duo' THEN v_coins := 20; v_growth_add := 15;
   ELSE RAISE EXCEPTION 'Quest tidak valid';
@@ -198,10 +198,14 @@ BEGIN
   INSERT INTO public.couple_pets (couple_id, updated_at) VALUES (v_me.couple_id, p_now) ON CONFLICT (couple_id) DO NOTHING;
   SELECT * INTO v_pet FROM public.couple_pets WHERE couple_id = v_me.couple_id;
 
-  v_key := CASE WHEN p_quest_id = 'duo' THEN 'duo' ELSE p_quest_id || '_' || v_slot END;
+  IF p_quest_id IN ('chat', 'duo') AND (v_pet.active_a_date IS DISTINCT FROM v_today OR v_pet.active_b_date IS DISTINCT FROM v_today) THEN
+    RAISE EXCEPTION 'Kalian berdua harus sama-sama chat hari ini terlebih dahulu';
+  END IF;
+
+  v_key := p_quest_id; -- Quest bersama 2 arah (shared per couple)
   v_claims := COALESCE(v_pet.daily_claims -> v_today, '{}'::JSONB);
   IF COALESCE((v_claims ->> v_key)::BOOLEAN, false) THEN
-    RAISE EXCEPTION 'Quest sudah diklaim hari ini';
+    RAISE EXCEPTION 'Quest bersama sudah diklaim hari ini';
   END IF;
 
   v_claims := jsonb_set(v_claims, ARRAY[v_key], 'true'::JSONB);

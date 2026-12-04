@@ -99,13 +99,13 @@ test('Chat Streak, Quest Claims, Outfits Buy/Equip & 3x/Month Streak Recovery', 
   petA = (await api('GET', '/api/pet', { token: tokenA })).data.pet;
   assert.equal(petA.streakDays, 1);
 
-  // 4. Claim quest awards coins & EXP; duplicate claim blocked
+  // 4. Claim shared 2-way quest awards coins & EXP to joint account; partner duplicate claim blocked!
   const claim1 = await api('POST', '/api/pet/claim', { token: tokenA, body: { questId: 'chat' } });
   assert.equal(claim1.status, 200);
-  assert.equal(claim1.data.pet.coins, 65); // 50 initial + 15
-  assert.equal(claim1.data.pet.growthPoints, 10);
+  assert.equal(claim1.data.pet.coins, 75); // 50 initial + 25
+  assert.equal(claim1.data.pet.growthPoints, 20);
 
-  const claimDup = await api('POST', '/api/pet/claim', { token: tokenA, body: { questId: 'chat' } });
+  const claimDup = await api('POST', '/api/pet/claim', { token: tokenB, body: { questId: 'chat' } });
   assert.equal(claimDup.status, 400);
 
   // 5. Buy & equip outfit

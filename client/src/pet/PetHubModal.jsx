@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Flame, Pencil, Shirt, Sparkles, X } from 'lucide-react';
+import { Eye, Flame, Pencil, RotateCcw, Shirt, Sparkles, X } from 'lucide-react';
 import InteractivePet, { OutfitIcon } from './InteractivePet.jsx';
 import { OUTFIT_MAP, OUTFITS, SLOT_LABELS } from './outfitsCatalog.js';
 
 const QUESTS = [
-  { id: 'chat', title: 'Kirim 1 pesan chat', reward: '+15 Koin • +10 EXP' },
-  { id: 'photo', title: 'Kirim foto / tambah kenangan', reward: '+30 Koin • +25 EXP' },
-  { id: 'mood', title: 'Update mood hari ini', reward: '+15 Koin • +10 EXP' },
-  { id: 'play', title: 'Main Block Blast / Nobar', reward: '+25 Koin • +20 EXP' },
+  { id: 'chat', title: 'Saling Kirim Pesan Chat Hari Ini', reward: '+25 Koin • +20 EXP', requiresBothChat: true },
+  { id: 'photo', title: 'Kirim Foto Chat / Tambah Kenangan', reward: '+30 Koin • +25 EXP' },
+  { id: 'mood', title: 'Update Mood Hari Ini', reward: '+20 Koin • +15 EXP' },
+  { id: 'play', title: 'Main Block Blast / Nobar Bareng', reward: '+25 Koin • +20 EXP' },
 ];
 
 const BADGES = [3, 7, 14, 30, 60, 100];
@@ -18,6 +18,7 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
   const [onlyOwned, setOnlyOwned] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(pet?.petName || 'Nooki');
+  const [previewEquipped, setPreviewEquipped] = useState({});
   const [busy, setBusy] = useState(false);
 
   const ownedSet = useMemo(() => new Set(pet?.ownedItems || []), [pet?.ownedItems]);
@@ -30,6 +31,9 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
   );
 
   if (!pet) return null;
+
+  const hasPreview = Object.keys(previewEquipped).length > 0;
+  const displayedEquipped = hasPreview ? { ...(pet.equipped || {}), ...previewEquipped } : (pet.equipped || {});
 
   const run = async (fn) => {
     if (busy) return;
@@ -46,16 +50,27 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
   const partnerChatted = mySlot === 'A' ? pet.todayActiveB : pet.todayActiveA;
   const bothChatted = pet.todayActiveA && pet.todayActiveB;
 
+  const togglePreview = (item) => {
+    setPreviewEquipped((prev) => {
+      if (prev[item.slot] === item.id) {
+        const next = { ...prev };
+        delete next[item.slot];
+        return next;
+      }
+      return { ...prev, [item.slot]: item.id };
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4">
       <div
         className="card w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden p-4 sm:p-5 relative"
         style={{ background: 'var(--surface)' }}
       >
-        {/* Top Bar */}
+        {/* Top Bar: Rekening Bersama + Nama Pet */}
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
-            <span className="badge px-2.5 py-1 rounded-full text-xs font-extrabold flex items-center gap-1">
+            <span className="badge px-2.5 py-1 rounded-full text-xs font-extrabold flex items-center gap-1" title="Koin Bersama">
               <Sparkles size={13} /> {pet.coins} Koin
             </span>
             <span className="chip text-xs">Lv.{pet.level}</span>
@@ -123,7 +138,6 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
               </div>
             </div>
 
-            {/* Banner Pulihkan Streak (Maks 3x/bulan) */}
             {pet.brokenStreak > 0 && (
               <div className="p-2.5 rounded-2xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-between gap-2 text-left">
                 <div className="text-xs">
@@ -141,7 +155,20 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
               </div>
             )}
 
-            <InteractivePet equipped={pet.equipped} level={pet.level} streakDays={pet.streakDays} />
+            <InteractivePet equipped={displayedEquipped} level={pet.level} streakDays={pet.streakDays} />
+
+            {hasPreview && (
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-[11px] font-bold text-amber-300">Mode Preview (belum disimpan)</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewEquipped({})}
+                  className="chip !py-0.5 !px-2 text-[11px]"
+                >
+                  <RotateCcw size={11} /> Reset
+                </button>
+              </div>
+            )}
 
             {/* Growth Bar + Outfits Toggle */}
             <div className="space-y-2 pt-1">
@@ -170,15 +197,16 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
             </div>
           </div>
 
-          {/* View 1: Grow Your Pet (Quest) + Badges */}
+          {/* View 1: Quest Bersama (2 Arah) + Badges */}
           {view === 'pet' && (
             <>
               <div className="space-y-2">
                 <div className="text-xs font-extrabold uppercase tracking-wider opacity-70 px-1">
-                  Grow your Pet (Quest Harian)
+                  Quest Bersama (2 Arah)
                 </div>
                 {QUESTS.map((q) => {
-                  const claimed = Boolean(pet.todayClaims?.[`${q.id}_${mySlot}`]);
+                  const claimed = Boolean(pet.todayClaims?.[q.id] || pet.todayClaims?.[`${q.id}_${mySlot}`]);
+                  const locked = q.requiresBothChat && !bothChatted;
                   return (
                     <div key={q.id} className="chip !rounded-2xl !p-3 w-full justify-between">
                       <div>
@@ -187,21 +215,20 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                       </div>
                       <button
                         type="button"
-                        disabled={busy || claimed}
+                        disabled={busy || claimed || locked}
                         onClick={() => run(() => actions.claimQuest(q.id))}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                           claimed ? 'bg-emerald-500/20 text-emerald-300' : 'btn-warm'
                         }`}
                       >
-                        {claimed ? '✓ Klaim' : 'Klaim'}
+                        {claimed ? '✓ Klaim' : locked ? 'Tunggu Berdua' : 'Klaim'}
                       </button>
                     </div>
                   );
                 })}
-                {/* Bonus Duo */}
                 <div className="chip !rounded-2xl !p-3 w-full justify-between">
                   <div>
-                    <div className="text-xs font-bold">Api Kompak (Berdua Chat Hari Ini)</div>
+                    <div className="text-xs font-bold">Api Kompak (Nyalakan Streak Hari Ini)</div>
                     <div className="text-[11px] opacity-70">+20 Koin • +15 EXP</div>
                   </div>
                   <button
@@ -241,7 +268,7 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
             </>
           )}
 
-          {/* View 2: Toko & Lemari 220 Outfits */}
+          {/* View 2: Toko & Lemari Bersama + Tombol Preview */}
           {view === 'outfits' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -281,11 +308,16 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                 {filteredOutfits.map((item) => {
                   const owned = ownedSet.has(item.id);
                   const equipped = pet.equipped?.[item.slot] === item.id;
+                  const isPreviewing = previewEquipped[item.slot] === item.id;
                   return (
                     <div
                       key={item.id}
                       className={`rounded-2xl p-2.5 border flex flex-col justify-between gap-2 ${
-                        equipped ? 'border-2 border-[var(--accent)] bg-black/20' : 'border-[var(--border)] bg-black/10'
+                        isPreviewing
+                          ? 'border-2 border-amber-400 bg-amber-500/10'
+                          : equipped
+                            ? 'border-2 border-[var(--accent)] bg-black/20'
+                            : 'border-[var(--border)] bg-black/10'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -298,32 +330,49 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                         </div>
                       </div>
 
-                      {owned ? (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => run(() => actions.equipOutfit(item.slot, equipped ? null : item.id))}
-                          className={`w-full py-1 rounded-xl text-[11px] font-bold ${
-                            equipped ? 'badge' : 'btn-soft'
+                          onClick={() => togglePreview(item)}
+                          className={`!p-1.5 rounded-xl text-[11px] font-bold shrink-0 ${
+                            isPreviewing ? 'bg-amber-400 text-zinc-900' : 'btn-soft'
                           }`}
+                          title="Coba di Pet (Preview)"
                         >
-                          {equipped ? 'Dipakai ✓' : 'Pakai'}
+                          <Eye size={13} />
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy || pet.coins < item.price}
-                          onClick={() =>
-                            run(async () => {
-                              await actions.buyOutfit(item.id, item.price);
-                              await actions.equipOutfit(item.slot, item.id);
-                            })
-                          }
-                          className="btn-warm w-full !py-1 text-[11px]"
-                        >
-                          ✨ {item.price}
-                        </button>
-                      )}
+
+                        {owned ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setPreviewEquipped({});
+                              run(() => actions.equipOutfit(item.slot, equipped ? null : item.id));
+                            }}
+                            className={`flex-1 py-1 rounded-xl text-[11px] font-bold ${
+                              equipped ? 'badge' : 'btn-soft'
+                            }`}
+                          >
+                            {equipped ? 'Dipakai ✓' : 'Pakai'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy || pet.coins < item.price}
+                            onClick={() => {
+                              setPreviewEquipped({});
+                              run(async () => {
+                                await actions.buyOutfit(item.id, item.price);
+                                await actions.equipOutfit(item.slot, item.id);
+                              });
+                            }}
+                            className="btn-warm flex-1 !py-1 text-[11px]"
+                          >
+                            ✨ {item.price}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
