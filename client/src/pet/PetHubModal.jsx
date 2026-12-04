@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Flame, Pencil, Shirt, Sparkles, X } from 'lucide-react';
-import InteractivePet from './InteractivePet.jsx';
+import InteractivePet, { OutfitIcon } from './InteractivePet.jsx';
 import { OUTFIT_MAP, OUTFITS, SLOT_LABELS } from './outfitsCatalog.js';
 
 const QUESTS = [
@@ -288,11 +288,10 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                         equipped ? 'border-2 border-[var(--accent)] bg-black/20' : 'border-[var(--border)] bg-black/10'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-5 h-5 rounded-full shrink-0 border border-white/30"
-                          style={{ background: item.color }}
-                        />
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-10 h-10 rounded-xl bg-black/20 flex items-center justify-center shrink-0">
+                          <OutfitIcon item={item} size={34} />
+                        </div>
                         <div className="min-w-0">
                           <div className="text-xs font-bold truncate">{item.name}</div>
                           <div className="text-[10px] opacity-65">{item.rarity}</div>

@@ -2,35 +2,38 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { OUTFIT_MAP } from './outfitsCatalog.js';
 
+const INK = '#4a3340';
 const BUBBLES = ['Hehe~ 💖', 'Semangat! 🔥', 'Kangen!', 'Gemes bgt!', 'Api nyala! ✨', 'Sayang kalian!'];
 
-function AuraLayer({ item }) {
+export function AuraLayer({ item }) {
   if (!item) return null;
   const { style, color, accent } = item;
   return (
     <g>
       <motion.circle
-        cx="100" cy="112" r="76" fill="none" stroke={color} strokeWidth="2.5" strokeDasharray="8 6" opacity="0.55"
+        cx="60" cy="64" r="52" fill="none" stroke={color} strokeWidth="2" strokeDasharray="6 5" opacity="0.55"
         animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 14, ease: 'linear' }}
-        style={{ transformOrigin: '100px 112px' }}
+        style={{ transformOrigin: '60px 64px' }}
       />
       {style === 'rainbow' && (
-        <path d="M 32 105 A 68 68 0 0 1 168 105" fill="none" stroke={color} strokeWidth="6" opacity="0.35" strokeLinecap="round" />
+        <path d="M 14 66 A 46 46 0 0 1 106 66" fill="none" stroke={color} strokeWidth="5" opacity="0.4" strokeLinecap="round" />
       )}
       {[
-        [34, 62, 0], [166, 68, 0.4], [28, 138, 0.8], [172, 136, 1.2], [100, 26, 0.6],
+        [14, 28, 0], [106, 30, 0.4], [12, 88, 0.8], [108, 86, 1.2], [60, 8, 0.6],
       ].map(([x, y, d], i) => (
         <motion.g
           key={i}
-          animate={{ y: [0, -7, 0], opacity: [0.5, 1, 0.5], scale: [0.9, 1.15, 0.9] }}
+          animate={{ y: [0, -5, 0], opacity: [0.55, 1, 0.55], scale: [0.9, 1.15, 0.9] }}
           transition={{ repeat: Infinity, duration: 2.2, delay: d }}
         >
           {style === 'hearts' || style === 'sakura' ? (
-            <circle cx={x} cy={y} r="5.5" fill={i % 2 ? color : accent} />
-          ) : style === 'spark' ? (
-            <polygon points={`${x},${y - 7} ${x + 5},${y + 4} ${x - 4},${y}`} fill={color} />
+            <path d={`M ${x} ${y + 3} C ${x - 6} ${y - 2} ${x - 4} ${y - 7} ${x} ${y - 3} C ${x + 4} ${y - 7} ${x + 6} ${y - 2} ${x} ${y + 3} Z`} fill={i % 2 ? color : accent} />
+          ) : style === 'stars' || style === 'firefly' ? (
+            <path d={`M ${x} ${y - 5} L ${x + 1.5} ${y - 1.5} L ${x + 5} ${y} L ${x + 1.5} ${y + 1.5} L ${x} ${y + 5} L ${x - 1.5} ${y + 1.5} L ${x - 5} ${y} L ${x - 1.5} ${y - 1.5} Z`} fill={i % 2 ? color : accent} />
+          ) : style === 'spark' || style === 'bluefire' ? (
+            <polygon points={`${x},${y - 6} ${x + 4},${y + 3} ${x - 3},${y}`} fill={color} />
           ) : (
-            <circle cx={x} cy={y} r="4.5" fill={color} />
+            <circle cx={x} cy={y} r="3.8" fill={i % 2 ? color : accent} opacity="0.85" />
           )}
         </motion.g>
       ))}
@@ -38,215 +41,304 @@ function AuraLayer({ item }) {
   );
 }
 
-function HatLayer({ item }) {
+export function HatLayer({ item }) {
   if (!item) return null;
   const { style, color, accent } = item;
-  if (style === 'crown') {
-    return (
-      <g transform="translate(100, 42)">
-        <polygon points="-24,14 -28,-10 -10,2 0,-16 10,2 28,-10 24,14" fill={color} stroke="#fff" strokeWidth="1.5" />
-        <circle cx="0" cy="-16" r="3.5" fill={accent} />
-      </g>
-    );
+  switch (style) {
+    case 'crown':
+      return (
+        <g transform="translate(60, 26)">
+          <polygon points="-16,8 -19,-8 -7,0 0,-12 7,0 19,-8 16,8" fill={color} stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" />
+          <circle cx="0" cy="-12" r="2.6" fill={accent} />
+          <circle cx="-18" cy="-8" r="2" fill={accent} />
+          <circle cx="18" cy="-8" r="2" fill={accent} />
+        </g>
+      );
+    case 'beanie':
+      return (
+        <g transform="translate(60, 29)">
+          <path d="M -21 6 C -19 -14, 19 -14, 21 6 Z" fill={color} />
+          <rect x="-22" y="3" width="44" height="7" rx="3.5" fill={accent} />
+          <circle cx="0" cy="-11" r="4.5" fill={accent} />
+        </g>
+      );
+    case 'cap':
+      return (
+        <g transform="translate(60, 30)">
+          <path d="M -20 5 C -18 -11, 18 -11, 20 5 Z" fill={color} />
+          <path d="M -20 4 L 27 5 C 27 9, 12 10, -20 7 Z" fill={accent} />
+        </g>
+      );
+    case 'cat':
+      return (
+        <g transform="translate(60, 32)">
+          <path d="M -26 4 Q 0 -10 26 4" fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" />
+          <polygon points="-24,4 -20,-13 -8,-1" fill={color} stroke={accent} strokeWidth="1.5" strokeLinejoin="round" />
+          <polygon points="24,4 20,-13 8,-1" fill={color} stroke={accent} strokeWidth="1.5" strokeLinejoin="round" />
+        </g>
+      );
+    case 'bow':
+      return (
+        <g transform="translate(77, 32) rotate(16)">
+          <polygon points="0,0 -11,-6 -11,6" fill={color} stroke={accent} strokeWidth="1" />
+          <polygon points="0,0 11,-6 11,6" fill={color} stroke={accent} strokeWidth="1" />
+          <circle cx="0" cy="0" r="3.2" fill={accent} />
+        </g>
+      );
+    case 'chef':
+      return (
+        <g transform="translate(60, 26)">
+          <circle cx="-10" cy="-5" r="9" fill="#fff" />
+          <circle cx="10" cy="-5" r="9" fill="#fff" />
+          <circle cx="0" cy="-9" r="10.5" fill="#fff" />
+          <rect x="-15" y="1" width="30" height="8" rx="2.5" fill={color} />
+        </g>
+      );
+    case 'beret':
+      return (
+        <g transform="translate(60, 29) rotate(-8)">
+          <ellipse cx="0" cy="1" rx="22" ry="7" fill={color} />
+          <path d="M -14 0 C -10 -10, 14 -10, 16 0 Z" fill={color} />
+          <line x1="0" y1="-8" x2="2" y2="-13" stroke={accent} strokeWidth="2.2" strokeLinecap="round" />
+        </g>
+      );
+    case 'wizard':
+      return (
+        <g transform="translate(60, 29)">
+          <polygon points="-16,5 2,-22 16,5" fill={color} />
+          <ellipse cx="0" cy="5" rx="25" ry="4.5" fill={accent} />
+          <circle cx="2" cy="-7" r="2.5" fill="#fef08a" />
+        </g>
+      );
+    case 'cowboy':
+      return (
+        <g transform="translate(60, 30)">
+          <path d="M -27 2 Q 0 8 27 2 Q 20 -2 14 1 L 11 -11 Q 0 -7 -11 -11 L -14 1 Q -20 -2 -27 2 Z" fill={color} />
+          <rect x="-13" y="-3" width="26" height="3.5" rx="1.5" fill={accent} />
+        </g>
+      );
+    default: // halo
+      return <ellipse cx="60" cy="18" rx="19" ry="5" fill="none" stroke={color} strokeWidth="3.5" />;
   }
-  if (style === 'beanie') {
-    return (
-      <g transform="translate(100, 46)">
-        <path d="M -30 12 C -28 -18, 28 -18, 30 12 Z" fill={color} />
-        <rect x="-32" y="8" width="64" height="10" rx="5" fill={accent} />
-        <circle cx="0" cy="-14" r="6" fill={accent} />
-      </g>
-    );
-  }
-  if (style === 'cap') {
-    return (
-      <g transform="translate(100, 48)">
-        <path d="M -28 10 C -26 -14, 26 -14, 28 10 Z" fill={color} />
-        <path d="M -28 8 L 38 10 C 38 15, 18 16, -28 12 Z" fill={accent} />
-      </g>
-    );
-  }
-  if (style === 'cat') {
-    return (
-      <g transform="translate(100, 48)">
-        <polygon points="-28,12 -22,-14 -6,4" fill={color} stroke={accent} strokeWidth="2" />
-        <polygon points="28,12 22,-14 6,4" fill={color} stroke={accent} strokeWidth="2" />
-      </g>
-    );
-  }
-  if (style === 'bow') {
-    return (
-      <g transform="translate(120, 50) rotate(14)">
-        <polygon points="0,0 -16,-9 -16,9" fill={color} />
-        <polygon points="0,0 16,-9 16,9" fill={color} />
-        <circle cx="0" cy="0" r="4.5" fill={accent} />
-      </g>
-    );
-  }
-  if (style === 'chef') {
-    return (
-      <g transform="translate(100, 44)">
-        <circle cx="-14" cy="-6" r="13" fill="#fff" />
-        <circle cx="14" cy="-6" r="13" fill="#fff" />
-        <circle cx="0" cy="-12" r="15" fill="#fff" />
-        <rect x="-22" y="2" width="44" height="12" rx="3" fill={color} />
-      </g>
-    );
-  }
-  if (style === 'wizard') {
-    return (
-      <g transform="translate(100, 46)">
-        <polygon points="-24,10 2,-28 24,10" fill={color} />
-        <ellipse cx="0" cy="10" rx="34" ry="6" fill={accent} />
-      </g>
-    );
-  }
-  if (style === 'halo') {
-    return <ellipse cx="100" cy="30" rx="26" ry="7" fill="none" stroke={color} strokeWidth="4.5" />;
-  }
-  // beret / cowboy fallback
-  return (
-    <g transform="translate(100, 46)">
-      <ellipse cx="0" cy="4" rx="32" ry="9" fill={color} />
-      <path d="M -20 4 C -18 -14, 18 -14, 20 4 Z" fill={accent} />
-    </g>
-  );
 }
 
-function FaceLayer({ item }) {
+export function FaceLayer({ item }) {
   if (!item) return null;
   const { style, color, accent } = item;
-  if (style === 'shades') {
-    return (
-      <g transform="translate(100, 102)">
-        <rect x="-32" y="-9" width="27" height="17" rx="5" fill="#18181b" stroke={color} strokeWidth="2.5" />
-        <rect x="5" y="-9" width="27" height="17" rx="5" fill="#18181b" stroke={color} strokeWidth="2.5" />
-        <line x1="-5" y1="-2" x2="5" y2="-2" stroke={color} strokeWidth="2.5" />
-      </g>
-    );
+  switch (style) {
+    case 'shades':
+      return (
+        <g transform="translate(60, 62)">
+          <rect x="-23" y="-7" width="19" height="12" rx="4" fill="#18181b" stroke={color} strokeWidth="2" />
+          <rect x="4" y="-7" width="19" height="12" rx="4" fill="#18181b" stroke={color} strokeWidth="2" />
+          <line x1="-4" y1="-2" x2="4" y2="-2" stroke={color} strokeWidth="2" />
+        </g>
+      );
+    case 'round':
+      return (
+        <g transform="translate(60, 62)">
+          <circle cx="-14" cy="0" r="9.5" fill={accent} fillOpacity="0.22" stroke={color} strokeWidth="2.2" />
+          <circle cx="14" cy="0" r="9.5" fill={accent} fillOpacity="0.22" stroke={color} strokeWidth="2.2" />
+          <line x1="-4.5" y1="0" x2="4.5" y2="0" stroke={color} strokeWidth="2" />
+        </g>
+      );
+    case 'star':
+      return (
+        <g transform="translate(60, 62)">
+          {[-14, 14].map((x) => (
+            <polygon key={x} points={`${x},-10 ${x + 3},-3 ${x + 10},-3 ${x + 4},2 ${x + 6},9 ${x},5 ${x - 6},9 ${x - 4},2 ${x - 10},-3 ${x - 3},-3`} fill={color} fillOpacity="0.8" stroke={accent} strokeWidth="1.2" />
+          ))}
+          <line x1="-4" y1="-1" x2="4" y2="-1" stroke={accent} strokeWidth="2" />
+        </g>
+      );
+    case 'heart':
+      return (
+        <g transform="translate(60, 62)">
+          {[-14, 14].map((x) => (
+            <path key={x} d={`M ${x} 7 C ${x - 12} -1 ${x - 8} -10 ${x} -4 C ${x + 8} -10 ${x + 12} -1 ${x} 7 Z`} fill={color} fillOpacity="0.85" stroke={accent} strokeWidth="1.4" />
+          ))}
+          <line x1="-4" y1="-2" x2="4" y2="-2" stroke={accent} strokeWidth="2" />
+        </g>
+      );
+    case 'blush':
+      return (
+        <g transform="translate(60, 74)">
+          <ellipse cx="-23" cy="0" rx="8" ry="4.5" fill={color} opacity="0.85" />
+          <ellipse cx="23" cy="0" rx="8" ry="4.5" fill={color} opacity="0.85" />
+        </g>
+      );
+    case 'mustache':
+      return (
+        <path d="M 45 76 Q 52 70 60 75 Q 68 70 75 76 Q 68 80 60 77 Q 52 80 45 76 Z" fill={color} stroke={accent} strokeWidth="0.8" />
+      );
+    case 'monocle':
+      return (
+        <g transform="translate(74, 62)">
+          <circle cx="0" cy="0" r="9.5" fill={accent} fillOpacity="0.2" stroke={color} strokeWidth="2.2" />
+          <line x1="9" y1="3" x2="11" y2="20" stroke={color} strokeWidth="1.4" />
+        </g>
+      );
+    case 'mask':
+      return (
+        <g transform="translate(60, 62)">
+          <rect x="-24" y="-8" width="48" height="15" rx="7.5" fill={color} />
+          <path d="M -16 0 Q -11 3 -6 0 M 6 0 Q 11 3 16 0" stroke={accent} strokeWidth="1.8" fill="none" strokeLinecap="round" />
+        </g>
+      );
+    default: // bandaid
+      return (
+        <g transform="translate(80, 71) rotate(-20)">
+          <rect x="-7" y="-3" width="14" height="6" rx="2.5" fill={color} stroke={accent} strokeWidth="1" />
+        </g>
+      );
   }
-  if (style === 'round' || style === 'star' || style === 'heart') {
-    return (
-      <g transform="translate(100, 102)">
-        <circle cx="-18" cy="0" r="13" fill={accent} fillOpacity="0.25" stroke={color} strokeWidth="2.8" />
-        <circle cx="18" cy="0" r="13" fill={accent} fillOpacity="0.25" stroke={color} strokeWidth="2.8" />
-        <line x1="-5" y1="0" x2="5" y2="0" stroke={color} strokeWidth="2.5" />
-      </g>
-    );
-  }
-  if (style === 'blush') {
-    return (
-      <g transform="translate(100, 114)">
-        <ellipse cx="-26" cy="0" rx="9" ry="5" fill={color} opacity="0.7" />
-        <ellipse cx="26" cy="0" rx="9" ry="5" fill={color} opacity="0.7" />
-      </g>
-    );
-  }
-  if (style === 'mustache') {
-    return (
-      <path d="M 80 120 Q 90 112 100 119 Q 110 112 120 120 Q 110 125 100 121 Q 90 125 80 120 Z" fill={color} />
-    );
-  }
-  if (style === 'monocle') {
-    return (
-      <g transform="translate(118, 102)">
-        <circle cx="0" cy="0" r="13" fill={accent} fillOpacity="0.2" stroke={color} strokeWidth="2.5" />
-        <line x1="12" y1="5" x2="15" y2="26" stroke={color} strokeWidth="1.5" />
-      </g>
-    );
-  }
-  if (style === 'mask') {
-    return (
-      <g transform="translate(100, 102)">
-        <rect x="-32" y="-10" width="64" height="20" rx="10" fill={color} />
-        <path d="M -22 0 Q -16 4 -10 0 M 10 0 Q 16 4 22 0" stroke={accent} strokeWidth="2" fill="none" />
-      </g>
-    );
-  }
-  // bandaid
-  return (
-    <g transform="translate(124, 112) rotate(-18)">
-      <rect x="-9" y="-4" width="18" height="8" rx="3" fill={color} stroke={accent} strokeWidth="1" />
-    </g>
-  );
 }
 
-function BodyLayer({ item }) {
+export function BodyLayer({ item }) {
   if (!item) return null;
   const { style, color, accent } = item;
-  if (style === 'scarf') {
-    return (
-      <g transform="translate(100, 146)">
-        <rect x="-34" y="-6" width="68" height="13" rx="6" fill={color} />
-        <rect x="10" y="4" width="14" height="22" rx="5" fill={accent} />
-      </g>
-    );
+  switch (style) {
+    case 'scarf':
+      return (
+        <g transform="translate(60, 92)">
+          <rect x="-25" y="-4" width="50" height="9" rx="4.5" fill={color} />
+          <rect x="8" y="3" width="10" height="16" rx="3.5" fill={accent} />
+        </g>
+      );
+    case 'bowtie':
+      return (
+        <g transform="translate(60, 93)">
+          <polygon points="0,0 -11,-6 -11,6" fill={color} />
+          <polygon points="0,0 11,-6 11,6" fill={color} />
+          <circle cx="0" cy="0" r="3" fill={accent} />
+        </g>
+      );
+    case 'tie':
+      return (
+        <g transform="translate(60, 90)">
+          <polygon points="-4,0 4,0 6,13 0,19 -6,13" fill={color} />
+        </g>
+      );
+    case 'necklace':
+      return (
+        <g transform="translate(60, 91)">
+          <path d="M -22 -4 Q 0 10 22 -4" fill="none" stroke={accent} strokeWidth="2.2" />
+          <path d="M 0 11 C -7 5 -5 -1 0 3 C 5 -1 7 5 0 11 Z" fill={color} />
+        </g>
+      );
+    case 'cape':
+      return (
+        <g transform="translate(60, 93)">
+          <path d="M -28 -5 Q 0 4 28 -5 L 34 15 Q 0 20 -34 15 Z" fill={color} opacity="0.92" />
+          <circle cx="0" cy="0" r="3.5" fill={accent} />
+        </g>
+      );
+    case 'apron':
+      return (
+        <g transform="translate(60, 94)">
+          <rect x="-16" y="-4" width="32" height="16" rx="4" fill="#fff" stroke={color} strokeWidth="2" />
+          <rect x="-8" y="2" width="16" height="7" rx="2" fill={accent} />
+        </g>
+      );
+    default: // hoodie / vest / sweater
+      return (
+        <g transform="translate(60, 94)">
+          <path d="M -27 -6 Q 0 5 27 -6 L 23 12 Q 0 16 -23 12 Z" fill={color} opacity="0.92" />
+          <line x1="0" y1="0" x2="0" y2="13" stroke={accent} strokeWidth="2" />
+        </g>
+      );
   }
-  if (style === 'bowtie') {
-    return (
-      <g transform="translate(100, 146)">
-        <polygon points="0,0 -15,-8 -15,8" fill={color} />
-        <polygon points="0,0 15,-8 15,8" fill={color} />
-        <circle cx="0" cy="0" r="4" fill={accent} />
-      </g>
-    );
-  }
-  if (style === 'tie') {
-    return (
-      <g transform="translate(100, 144)">
-        <polygon points="-5,0 5,0 8,20 0,28 -8,20" fill={color} />
-      </g>
-    );
-  }
-  if (style === 'necklace') {
-    return (
-      <g transform="translate(100, 145)">
-        <path d="M -28 -4 Q 0 12 28 -4" fill="none" stroke={accent} strokeWidth="2.5" />
-        <circle cx="0" cy="8" r="6" fill={color} />
-      </g>
-    );
-  }
-  return (
-    <g transform="translate(100, 152)">
-      <path d="M -38 -8 Q 0 6 38 -8 L 32 18 Q 0 24 -32 18 Z" fill={color} opacity="0.9" />
-      <line x1="0" y1="-2" x2="0" y2="18" stroke={accent} strokeWidth="2" />
-    </g>
-  );
 }
 
-function HandLayer({ item }) {
+export function HandLayer({ item }) {
   if (!item) return null;
   const { style, color, accent } = item;
-  if (style === 'wand') {
-    return (
-      <g transform="translate(158, 128) rotate(18)">
-        <rect x="-2" y="-20" width="4" height="38" rx="2" fill={accent} />
-        <polygon points="0,-32 4,-22 14,-22 6,-16 9,-6 0,-12 -9,-6 -6,-16 -14,-22 -4,-22" fill={color} />
-      </g>
-    );
+  switch (style) {
+    case 'wand':
+      return (
+        <g transform="translate(103, 74) rotate(18)">
+          <rect x="-1.5" y="-12" width="3" height="24" rx="1.5" fill={accent} />
+          <polygon points="0,-21 3,-14 10,-14 4,-10 6,-3 0,-7 -6,-3 -4,-10 -10,-14 -3,-14" fill={color} />
+        </g>
+      );
+    case 'boba':
+      return (
+        <g transform="translate(103, 76)">
+          <rect x="-6" y="-7" width="12" height="16" rx="2.5" fill={accent} stroke={color} strokeWidth="1.8" />
+          <rect x="-7" y="-9" width="14" height="3" rx="1.5" fill={color} />
+          <line x1="2" y1="-15" x2="0" y2="-7" stroke={INK} strokeWidth="2" />
+        </g>
+      );
+    case 'balloon':
+      return (
+        <g transform="translate(105, 56)">
+          <line x1="0" y1="10" x2="-5" y2="26" stroke="#fff" strokeWidth="1.4" />
+          <ellipse cx="0" cy="0" rx="8.5" ry="11" fill={color} />
+          <circle cx="-3" cy="-4" r="2.2" fill={accent} opacity="0.75" />
+        </g>
+      );
+    case 'rose':
+      return (
+        <g transform="translate(103, 74) rotate(15)">
+          <line x1="0" y1="0" x2="0" y2="16" stroke="#22c55e" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="0" cy="-2" r="6" fill={color} />
+          <circle cx="0" cy="-2" r="2.5" fill={accent} />
+        </g>
+      );
+    case 'umbrella':
+      return (
+        <g transform="translate(104, 70) rotate(12)">
+          <path d="M -12 0 A 12 10 0 0 1 12 0 Z" fill={color} />
+          <line x1="0" y1="0" x2="0" y2="16" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+        </g>
+      );
+    case 'guitar':
+      return (
+        <g transform="translate(102, 76) rotate(-20)">
+          <ellipse cx="0" cy="4" rx="7" ry="9" fill={color} />
+          <rect x="-1.5" y="-14" width="3" height="14" fill={accent} />
+          <circle cx="0" cy="4" r="2.5" fill={accent} />
+        </g>
+      );
+    case 'camera':
+      return (
+        <g transform="translate(103, 77)">
+          <rect x="-8" y="-6" width="16" height="12" rx="3" fill={color} />
+          <circle cx="0" cy="0" r="3.8" fill={accent} stroke={INK} strokeWidth="1.2" />
+        </g>
+      );
+    default: // lantern
+      return (
+        <g transform="translate(104, 76)">
+          <line x1="0" y1="-12" x2="0" y2="-6" stroke={accent} strokeWidth="1.8" />
+          <ellipse cx="0" cy="1" rx="7" ry="8.5" fill={color} stroke={accent} strokeWidth="1.5" />
+        </g>
+      );
   }
-  if (style === 'boba') {
-    return (
-      <g transform="translate(158, 128)">
-        <rect x="-8" y="-10" width="16" height="22" rx="3" fill={accent} stroke={color} strokeWidth="2" />
-        <rect x="-9" y="-12" width="18" height="4" rx="2" fill={color} />
-        <line x1="2" y1="-20" x2="0" y2="-10" stroke="#333" strokeWidth="2.5" />
-      </g>
-    );
-  }
-  if (style === 'balloon') {
-    return (
-      <g transform="translate(160, 102)">
-        <line x1="0" y1="12" x2="-8" y2="38" stroke="#fff" strokeWidth="1.5" />
-        <ellipse cx="0" cy="0" rx="12" ry="15" fill={color} />
-        <circle cx="-4" cy="-5" r="3" fill={accent} opacity="0.7" />
-      </g>
-    );
-  }
+}
+
+/** Preview icon SVG untuk tiap item di Toko Outfit */
+export function OutfitIcon({ item, size = 40 }) {
+  if (!item) return null;
+  const viewBox =
+    item.slot === 'hat'
+      ? '30 6 60 38'
+      : item.slot === 'face'
+        ? '30 46 60 38'
+        : item.slot === 'body'
+          ? '24 80 72 36'
+          : item.slot === 'hand'
+            ? '84 48 38 46'
+            : '4 4 112 112';
+
   return (
-    <g transform="translate(158, 128)">
-      <circle cx="0" cy="0" r="10" fill={color} stroke={accent} strokeWidth="2" />
-    </g>
+    <svg viewBox={viewBox} width={size} height={size} className="shrink-0 overflow-visible">
+      {item.slot === 'hat' && <HatLayer item={item} />}
+      {item.slot === 'face' && <FaceLayer item={item} />}
+      {item.slot === 'body' && <BodyLayer item={item} />}
+      {item.slot === 'hand' && <HandLayer item={item} />}
+      {item.slot === 'aura' && <AuraLayer item={item} />}
+    </svg>
   );
 }
 
@@ -280,13 +372,16 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
   const bodyItem = OUTFIT_MAP.get(equipped?.body);
   const handItem = OUTFIT_MAP.get(equipped?.hand);
 
-  // Warna api pet ikut level evolusi
-  const bodyColor = streakDays >= 30 ? '#f59e0b' : level >= 5 ? '#fb7185' : '#fbbf24';
-  const bodyHighlight = streakDays >= 30 ? '#fef08a' : level >= 5 ? '#fecdd3' : '#fef3c7';
+  // Warna maskot Nookly yang lucu (berubah hangat ke emas saat streak tinggi)
+  const tone =
+    streakDays >= 30
+      ? { body: '#ffd166', shade: '#f4a261', ear: '#ffb703' }
+      : level >= 5
+        ? { body: '#cdbcff', shade: '#ab97f2', ear: '#b9a5fb' }
+        : { body: '#ffb199', shade: '#f4957c', ear: '#ff9f86' };
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none">
-      {/* Bubble reaksi lucu */}
       <AnimatePresence>
         {bubble && happy && (
           <motion.div
@@ -300,13 +395,12 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
         )}
       </AnimatePresence>
 
-      {/* Partikel hati saat di-tap */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-visible z-20">
         {hearts.map((h) => (
           <motion.span
             key={h.id}
             initial={{ opacity: 1, y: 0, x: h.x, scale: 0.7 }}
-            animate={{ opacity: 0, y: -70, scale: 1.3 }}
+            animate={{ opacity: 0, y: -65, scale: 1.3 }}
             transition={{ duration: 0.9 }}
             className="absolute text-xl"
           >
@@ -322,69 +416,59 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
         whileTap={{ scale: 0.92 }}
         animate={
           happy
-            ? { y: [0, -18, 0, -8, 0], scaleY: [1, 1.08, 0.94, 1.04, 1] }
-            : { y: [0, -5, 0], scaleY: [1, 1.03, 1] }
+            ? { y: [0, -14, 0, -6, 0], scaleY: [1, 1.08, 0.94, 1.04, 1] }
+            : { y: [0, -4, 0], scaleY: [1, 1.03, 1] }
         }
-        transition={happy ? { duration: 0.55 } : { repeat: Infinity, duration: 2.6, ease: 'easeInOut' }}
+        transition={happy ? { duration: 0.55 } : { repeat: Infinity, duration: 2.8, ease: 'easeInOut' }}
         className="cursor-pointer focus:outline-none"
       >
-        <svg viewBox="0 0 200 200" className="w-44 h-44 sm:w-48 sm:h-48 drop-shadow-xl overflow-visible">
-          <defs>
-            <radialGradient id="petBodyGrad" cx="40%" cy="35%" r="65%">
-              <stop offset="0%" stopColor={bodyHighlight} />
-              <stop offset="55%" stopColor={bodyColor} />
-              <stop offset="100%" stopColor="#ea580c" />
-            </radialGradient>
-          </defs>
-
-          {/* Aura di belakang pet */}
+        <svg viewBox="0 0 120 120" className="w-40 h-40 sm:w-44 sm:h-44 drop-shadow-xl overflow-visible">
+          {/* Aura */}
           <AuraLayer item={auraItem} />
 
-          {/* Bayangan di lantai */}
-          <ellipse cx="100" cy="176" rx="38" ry="8" fill="rgba(0,0,0,0.22)" />
+          {/* Bayangan lantai */}
+          <ellipse cx="60" cy="108" rx="28" ry="5" fill="#000" opacity="0.16" />
 
-          {/* Kaki & tangan kecil */}
-          <path d="M 80 164 L 76 175 M 120 164 L 124 175" stroke="#ea580c" strokeWidth="6" strokeLinecap="round" />
-          <path d="M 55 122 Q 42 130 48 140 M 145 122 Q 158 130 152 140" fill="none" stroke="#ea580c" strokeWidth="6" strokeLinecap="round" />
+          {/* Telinga, Kaki, Tangan & Badan Mochi-Bear khas Nookly */}
+          <circle cx="30" cy="40" r="10" fill={tone.ear} />
+          <circle cx="90" cy="40" r="10" fill={tone.ear} />
+          <ellipse cx="42" cy="100" rx="11" ry="6" fill={tone.shade} />
+          <ellipse cx="78" cy="100" rx="11" ry="6" fill={tone.shade} />
+          <ellipse cx="21" cy="78" rx="7" ry="10" fill={tone.shade} />
+          <ellipse cx="99" cy="78" rx="7" ry="10" fill={tone.shade} />
+          <ellipse cx="60" cy="66" rx="40" ry="36" fill={tone.body} />
+          <ellipse cx="48" cy="48" rx="14" ry="7" fill="#fff" opacity="0.28" />
 
-          {/* Badan Pet berbentuk api lucu ala Nookly */}
-          <path
-            d="M 100 44 C 118 44, 128 66, 134 72 C 142 62, 148 74, 146 96 C 150 132, 134 166, 100 166 C 66 166, 50 132, 54 96 C 52 72, 66 56, 76 66 C 82 52, 90 44, 100 44 Z"
-            fill="url(#petBodyGrad)"
-          />
-
-          {/* Mata & ekspresi */}
+          {/* Mata & Pipi */}
           {happy ? (
-            <g stroke="#27272a" strokeWidth="3.5" fill="none" strokeLinecap="round">
-              <path d="M 74 104 Q 82 96 90 104" />
-              <path d="M 110 104 Q 118 96 126 104" />
+            <g stroke={INK} strokeWidth="3.2" fill="none" strokeLinecap="round">
+              <path d="M 39 63 Q 46 56 53 63" />
+              <path d="M 67 63 Q 74 56 81 63" />
             </g>
           ) : blink ? (
-            <g stroke="#27272a" strokeWidth="3.2" strokeLinecap="round">
-              <line x1="74" y1="103" x2="90" y2="103" />
-              <line x1="110" y1="103" x2="126" y2="103" />
+            <g stroke={INK} strokeWidth="3" strokeLinecap="round">
+              <line x1="40" y1="62" x2="52" y2="62" />
+              <line x1="68" y1="62" x2="80" y2="62" />
             </g>
           ) : (
             <g>
-              <circle cx="82" cy="102" r="9.5" fill="#fff" />
-              <circle cx="118" cy="102" r="9.5" fill="#fff" />
-              <circle cx="83" cy="102" r="6" fill="#18181b" />
-              <circle cx="119" cy="102" r="6" fill="#18181b" />
-              <circle cx="85" cy="99" r="2.2" fill="#fff" />
-              <circle cx="121" cy="99" r="2.2" fill="#fff" />
+              <circle cx="46" cy="62" r="6.5" fill={INK} />
+              <circle cx="74" cy="62" r="6.5" fill={INK} />
+              <circle cx="48.2" cy="59.6" r="2.3" fill="#fff" />
+              <circle cx="76.2" cy="59.6" r="2.3" fill="#fff" />
             </g>
           )}
 
-          {/* Mulut imut */}
-          <path
-            d={happy ? 'M 91 120 Q 100 132 109 120 Z' : 'M 92 121 Q 100 128 108 121'}
-            fill={happy ? '#be123c' : 'none'}
-            stroke="#27272a"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-          />
+          {/* Pipi & Mulut */}
+          <ellipse cx="35" cy="75" rx="7" ry="4.5" fill="#ff8fa3" opacity="0.55" />
+          <ellipse cx="85" cy="75" rx="7" ry="4.5" fill="#ff8fa3" opacity="0.55" />
+          {happy ? (
+            <path d="M 49 74 Q 60 88 71 74 Z" fill="#8a3548" />
+          ) : (
+            <path d="M 52 76 Q 60 81 68 76" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+          )}
 
-          {/* Layer Outfit: Baju, Wajah, Kepala, Tangan */}
+          {/* Layer Outfit */}
           <BodyLayer item={bodyItem} />
           <FaceLayer item={faceItem} />
           <HatLayer item={hatItem} />
