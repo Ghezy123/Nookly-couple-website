@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { OUTFIT_MAP } from './outfitsCatalog.js';
 
 const INK = '#4a3340';
-const BUBBLES = ['Hehe~ 💖', 'Semangat! 🔥', 'Kangen!', 'Gemes bgt!', 'Api nyala! ✨', 'Sayang kalian!'];
+const BUBBLES = ['Hehe~ 💖', 'Semangat! 🔥', 'Kangen!', 'Gemes bgt!', 'Api nyala! ✨', 'Salto dulu! 🤸'];
+const IDLE_MOVES = ['breathe', 'hop', 'spin', 'tilt'];
 
 export function AuraLayer({ item }) {
   if (!item) return null;
@@ -115,6 +116,60 @@ export function HatLayer({ item }) {
         <g transform="translate(60, 30)">
           <path d="M -27 2 Q 0 8 27 2 Q 20 -2 14 1 L 11 -11 Q 0 -7 -11 -11 L -14 1 Q -20 -2 -27 2 Z" fill={color} />
           <rect x="-13" y="-3" width="26" height="3.5" rx="1.5" fill={accent} />
+        </g>
+      );
+    case 'hair_bob':
+      return (
+        <g transform="translate(60, 42)">
+          <path d="M -32 10 C -34 -18, 34 -18, 32 10 C 26 2, 16 -4, 0 -2 C -16 -4, -26 2, -32 10 Z" fill={color} />
+          <path d="M -18 -5 Q 0 -10 18 -5" fill="none" stroke={accent} strokeWidth="2" opacity="0.6" strokeLinecap="round" />
+        </g>
+      );
+    case 'hair_spiky':
+      return (
+        <g transform="translate(60, 34)">
+          <polygon points="-24,6 -20,-10 -10,0 -4,-16 4,0 12,-14 18,0 26,-8 22,6" fill={color} stroke={accent} strokeWidth="1" strokeLinejoin="round" />
+        </g>
+      );
+    case 'hair_pigtail':
+      return (
+        <g transform="translate(60, 40)">
+          <path d="M -28 2 C -26 -14, 26 -14, 28 2 Q 0 -4 -28 2 Z" fill={color} />
+          <ellipse cx="-32" cy="12" rx="7" ry="14" transform="rotate(15 -32 12)" fill={color} />
+          <ellipse cx="32" cy="12" rx="7" ry="14" transform="rotate(-15 32 12)" fill={color} />
+          <circle cx="-26" cy="2" r="3.5" fill={accent} />
+          <circle cx="26" cy="2" r="3.5" fill={accent} />
+        </g>
+      );
+    case 'astronaut_helm':
+      return (
+        <g transform="translate(60, 62)">
+          <circle cx="0" cy="0" r="39" fill={accent} fillOpacity="0.18" stroke={color} strokeWidth="3.5" />
+          <path d="M -24 -22 Q -14 -30 -4 -28" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.7" />
+        </g>
+      );
+    case 'doctor_cap':
+      return (
+        <g transform="translate(60, 32)">
+          <line x1="-22" y1="2" x2="22" y2="2" stroke={color} strokeWidth="3" />
+          <circle cx="0" cy="1" r="7.5" fill="#e2e8f0" stroke={color} strokeWidth="2" />
+          <circle cx="0" cy="1" r="2.5" fill="#fff" />
+        </g>
+      );
+    case 'pirate':
+      return (
+        <g transform="translate(60, 29)">
+          <path d="M -28 5 Q 0 -18 28 5 Z" fill="#1e293b" stroke={color} strokeWidth="1.8" />
+          <circle cx="0" cy="-4" r="3.5" fill={accent} />
+        </g>
+      );
+    case 'grad':
+      return (
+        <g transform="translate(60, 28)">
+          <polygon points="0,-10 24,-2 0,6 -24,-2" fill="#1e293b" stroke={color} strokeWidth="1.5" />
+          <rect x="-12" y="2" width="24" height="6" fill="#1e293b" />
+          <line x1="20" y1="-2" x2="22" y2="11" stroke={color} strokeWidth="2" />
+          <circle cx="22" cy="12" r="2.5" fill={accent} />
         </g>
       );
     default: // halo
@@ -240,6 +295,44 @@ export function BodyLayer({ item }) {
           <rect x="-8" y="2" width="16" height="7" rx="2" fill={accent} />
         </g>
       );
+    case 'doctor_coat':
+      return (
+        <g transform="translate(60, 93)">
+          <path d="M -27 -6 Q 0 4 27 -6 L 24 14 Q 0 18 -24 14 Z" fill="#ffffff" stroke={color} strokeWidth="1.5" />
+          <path d="M -10 -4 Q 0 6 10 -4" fill="none" stroke={color} strokeWidth="2.2" />
+          <circle cx="0" cy="5" r="3" fill={accent} stroke={color} strokeWidth="1.5" />
+        </g>
+      );
+    case 'astronaut_suit':
+      return (
+        <g transform="translate(60, 93)">
+          <path d="M -28 -6 Q 0 4 28 -6 L 25 14 Q 0 18 -25 14 Z" fill="#f8fafc" stroke={color} strokeWidth="2" />
+          <rect x="-9" y="0" width="18" height="9" rx="2.5" fill={color} />
+          <circle cx="-4" cy="4.5" r="1.5" fill={accent} />
+          <circle cx="4" cy="4.5" r="1.5" fill="#4ade80" />
+        </g>
+      );
+    case 'detective':
+      return (
+        <g transform="translate(60, 93)">
+          <path d="M -27 -6 L -6 4 L 0 -2 L 6 4 L 27 -6 L 23 13 L -23 13 Z" fill={color} />
+          <polygon points="0,-2 -5,10 5,10" fill={accent} />
+        </g>
+      );
+    case 'kimono':
+      return (
+        <g transform="translate(60, 94)">
+          <path d="M -27 -6 L 0 5 L 27 -6 L 24 13 L -24 13 Z" fill={color} />
+          <rect x="-23" y="3" width="46" height="5" fill={accent} />
+        </g>
+      );
+    case 'leather':
+      return (
+        <g transform="translate(60, 94)">
+          <path d="M -27 -6 Q 0 4 27 -6 L 24 13 Q 0 17 -24 13 Z" fill="#18181b" stroke={color} strokeWidth="1.8" />
+          <line x1="-6" y1="-2" x2="-6" y2="14" stroke={accent} strokeWidth="2" />
+        </g>
+      );
     default: // hoodie / vest / sweater
       return (
         <g transform="translate(60, 94)">
@@ -307,6 +400,44 @@ export function HandLayer({ item }) {
           <circle cx="0" cy="0" r="3.8" fill={accent} stroke={INK} strokeWidth="1.2" />
         </g>
       );
+    case 'sword':
+      return (
+        <g transform="translate(104, 72) rotate(22)">
+          <polygon points="-2.5,4 -2.5,-16 0,-22 2.5,-16 2.5,4" fill="#e2e8f0" stroke={color} strokeWidth="1" />
+          <rect x="-6" y="4" width="12" height="3" rx="1.5" fill={color} />
+          <rect x="-1.5" y="7" width="3" height="7" rx="1" fill={accent} />
+        </g>
+      );
+    case 'lightsaber':
+      return (
+        <g transform="translate(104, 72) rotate(20)">
+          <rect x="-2" y="-22" width="4" height="26" rx="2" fill={color} stroke="#fff" strokeWidth="1.2" />
+          <rect x="-3" y="4" width="6" height="9" rx="1.5" fill="#334155" />
+        </g>
+      );
+    case 'skateboard':
+      return (
+        <g transform="translate(102, 86) rotate(-24)">
+          <rect x="-14" y="-3.5" width="28" height="7" rx="3.5" fill={color} stroke={accent} strokeWidth="1.4" />
+          <circle cx="-8" cy="4.5" r="2.5" fill="#18181b" />
+          <circle cx="8" cy="4.5" r="2.5" fill="#18181b" />
+        </g>
+      );
+    case 'icecream':
+      return (
+        <g transform="translate(103, 76)">
+          <polygon points="-5,0 5,0 0,13" fill="#f59e0b" />
+          <circle cx="0" cy="-3" r="6" fill={color} />
+          <circle cx="0" cy="-7" r="2" fill={accent} />
+        </g>
+      );
+    case 'basketball':
+      return (
+        <g transform="translate(104, 78)">
+          <circle cx="0" cy="0" r="8" fill={color} stroke={INK} strokeWidth="1.2" />
+          <path d="M -7 0 L 7 0 M 0 -7 L 0 7" stroke={INK} strokeWidth="1" />
+        </g>
+      );
     default: // lantern
       return (
         <g transform="translate(104, 76)">
@@ -322,13 +453,15 @@ export function OutfitIcon({ item, size = 40 }) {
   if (!item) return null;
   const viewBox =
     item.slot === 'hat'
-      ? '30 6 60 38'
+      ? item.style === 'astronaut_helm'
+        ? '14 14 92 92'
+        : '28 4 64 42'
       : item.slot === 'face'
         ? '30 46 60 38'
         : item.slot === 'body'
           ? '24 80 72 36'
           : item.slot === 'hand'
-            ? '84 48 38 46'
+            ? '82 44 42 52'
             : '4 4 112 112';
 
   return (
@@ -390,6 +523,7 @@ export function getPetStage(streakDays = 0, level = 1) {
 export default function InteractivePet({ equipped = {}, level = 1, streakDays = 0, onTap }) {
   const [happy, setHappy] = useState(false);
   const [blink, setBlink] = useState(false);
+  const [idleMode, setIdleMode] = useState('breathe');
   const [bubble, setBubble] = useState('');
   const [hearts, setHearts] = useState([]);
 
@@ -400,6 +534,16 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
     }, 3600);
     return () => clearInterval(t);
   }, []);
+
+  // Transisi mulus ke gerakan idle berikutnya setelah gerakan selesai (tidak terpotong tengah jalan)
+  useEffect(() => {
+    if (idleMode !== 'breathe') return undefined;
+    const t = setTimeout(() => {
+      const specials = ['hop', 'spin', 'tilt'];
+      setIdleMode(specials[Math.floor(Math.random() * specials.length)]);
+    }, 5200);
+    return () => clearTimeout(t);
+  }, [idleMode]);
 
   const handleTap = () => {
     setHappy(true);
@@ -418,6 +562,27 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
   const handItem = OUTFIT_MAP.get(equipped?.hand);
 
   const stage = getPetStage(streakDays, level);
+
+  // Squash & stretch alami untuk tiap gerakan + durasi lebih panjang agar smooth
+  const idleAnim = happy
+    ? { y: [0, 3, -18, 2, 0], scaleY: [1, 0.9, 1.08, 0.93, 1], scaleX: [1, 1.07, 0.95, 1.05, 1], rotate: 0 }
+    : idleMode === 'spin'
+      ? { y: [0, 4, -26, 2, 0], rotate: [0, 0, 360, 360, 360], scaleY: [1, 0.9, 1.06, 0.93, 1], scaleX: [1, 1.08, 0.96, 1.05, 1] }
+      : idleMode === 'hop'
+        ? { y: [0, 3, -16, 2, -12, 2, 0], scaleY: [1, 0.91, 1.07, 0.93, 1.05, 0.94, 1], scaleX: [1, 1.07, 0.95, 1.05, 0.96, 1.04, 1], rotate: 0 }
+        : idleMode === 'tilt'
+          ? { rotate: [0, -9, -9, 9, 9, 0], y: [0, -2, -2, -2, -2, 0], scaleY: [1, 1.02, 1.02, 1.02, 1.02, 1], scaleX: 1 }
+          : { y: [0, -4, 0], scaleY: [1, 1.03, 1], scaleX: [1, 0.985, 1], rotate: 0 };
+
+  const idleTrans = happy
+    ? { duration: 0.7, ease: 'easeInOut' }
+    : idleMode === 'spin'
+      ? { duration: 2.2, times: [0, 0.16, 0.55, 0.84, 1], ease: 'easeInOut' }
+      : idleMode === 'hop'
+        ? { duration: 2.4, times: [0, 0.12, 0.34, 0.5, 0.68, 0.85, 1], ease: 'easeInOut' }
+        : idleMode === 'tilt'
+          ? { duration: 3.2, times: [0, 0.2, 0.38, 0.62, 0.8, 1], ease: 'easeInOut' }
+          : { repeat: Infinity, duration: 3.6, ease: 'easeInOut' };
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none">
@@ -453,19 +618,16 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
         onClick={handleTap}
         aria-label="Sentuh Pet"
         whileTap={{ scale: 0.92 }}
-        animate={
-          happy
-            ? { y: [0, -14, 0, -6, 0], scaleY: [1, 1.08, 0.94, 1.04, 1] }
-            : { y: [0, -4, 0], scaleY: [1, 1.03, 1] }
-        }
-        transition={happy ? { duration: 0.55 } : { repeat: Infinity, duration: 2.8, ease: 'easeInOut' }}
+        animate={idleAnim}
+        transition={idleTrans}
+        onAnimationComplete={() => {
+          if (!happy && idleMode !== 'breathe') setIdleMode('breathe');
+        }}
         className="cursor-pointer focus:outline-none"
       >
         <svg viewBox="0 0 120 120" className="w-40 h-40 sm:w-44 sm:h-44 drop-shadow-xl overflow-visible">
-          {/* Aura */}
           <AuraLayer item={auraItem} />
 
-          {/* Sayap evolusi Mythic (100+ hari) */}
           {stage.wings && (
             <g opacity="0.9">
               <motion.path
@@ -489,10 +651,8 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
             </g>
           )}
 
-          {/* Bayangan lantai */}
           <ellipse cx="60" cy="108" rx="28" ry="5" fill="#000" opacity="0.16" />
 
-          {/* Ekor Kitty-Fox yang bergoyang */}
           <motion.path
             d="M 24 88 Q 6 76 12 58 Q 18 52 24 64 Q 26 76 32 86 Z"
             fill={stage.shade}
@@ -502,30 +662,25 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
           />
           <circle cx="15" cy="60" r="4" fill={stage.flame} opacity="0.9" />
 
-          {/* Telinga Lancip Kitty/Fox (berbeda jauh dari beruang mood!) */}
           <polygon points="27,48 24,20 46,35" fill={stage.body} stroke={stage.shade} strokeWidth="1.5" strokeLinejoin="round" />
           <polygon points="29,43 27,26 41,36" fill={stage.earInner} />
           <polygon points="93,48 96,20 74,35" fill={stage.body} stroke={stage.shade} strokeWidth="1.5" strokeLinejoin="round" />
           <polygon points="91,43 93,26 79,36" fill={stage.earInner} />
 
-          {/* Kaki & Tangan Imut */}
           <ellipse cx="44" cy="100" rx="10" ry="5.5" fill={stage.shade} />
           <ellipse cx="76" cy="100" rx="10" ry="5.5" fill={stage.shade} />
           <ellipse cx="22" cy="78" rx="6.5" ry="9" fill={stage.shade} />
           <ellipse cx="98" cy="78" rx="6.5" ry="9" fill={stage.shade} />
 
-          {/* Badan Bulat Pet */}
           <ellipse cx="60" cy="67" rx="38" ry="34" fill={stage.body} />
           <ellipse cx="60" cy="79" rx="22" ry="16" fill={stage.earInner} opacity="0.65" />
           <ellipse cx="47" cy="49" rx="13" ry="6" fill="#fff" opacity="0.32" />
 
-          {/* Api Streak kecil di dada (tanda evolusi) */}
           <path
             d="M 60 83 C 64 83, 66 88, 63 92 C 61 94, 59 94, 57 92 C 54 88, 56 83, 60 83 Z"
             fill={stage.flame}
           />
 
-          {/* Mata & Pipi */}
           {happy ? (
             <g stroke={INK} strokeWidth="3.2" fill="none" strokeLinecap="round">
               <path d="M 39 63 Q 46 56 53 63" />
@@ -545,7 +700,6 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
             </g>
           )}
 
-          {/* Pipi & Mulut Kitty (:3) */}
           <ellipse cx="35" cy="73" rx="6.5" ry="4" fill="#ff8fa3" opacity="0.6" />
           <ellipse cx="85" cy="73" rx="6.5" ry="4" fill="#ff8fa3" opacity="0.6" />
           <ellipse cx="60" cy="69" rx="3" ry="2.2" fill={INK} />
@@ -555,7 +709,6 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
             <path d="M 52 73 Q 56 77 60 72 Q 64 77 68 73" fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
           )}
 
-          {/* Wisp api melayang untuk Mystic & Mythic (30+ hari) */}
           {stage.wisps && (
             <>
               <motion.circle
@@ -571,7 +724,6 @@ export default function InteractivePet({ equipped = {}, level = 1, streakDays = 
             </>
           )}
 
-          {/* Layer Outfit */}
           <BodyLayer item={bodyItem} />
           <FaceLayer item={faceItem} />
           <HatLayer item={hatItem} />

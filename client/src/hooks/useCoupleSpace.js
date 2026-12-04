@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getToken, setToken } from '../api.js';
+import { isSupabaseConfigured, supabase } from '../supabase.js';
 
 // State + aksi. Polling 8 dtk (asinkron: tidak perlu online bersamaan).
 export function useCoupleSpace() {
@@ -8,6 +9,23 @@ export function useCoupleSpace() {
   const [stories, setStories] = useState([]);
   const [pet, setPet] = useState(null);
   const [error, setError] = useState('');
+  const [unreadTabs, setUnreadTabs] = useState({ home: false, chat: false, stories: false, memories: false });
+
+  const notifyChannelRef = useRef(null);
+  const prevRef = useRef({ moodAt: null, storyId: null, memId: null, chatId: null, petEq: null });
+
+  const markUnread = useCallback((tabKey) => {
+    if (!tabKey) return;
+    setUnreadTabs((prev) => (prev[tabKey] ? prev : { ...prev, [tabKey]: true }));
+  }, []);
+
+  const broadcastActivity = useCallback((targetTab = 'home') => {
+    notifyChannelRef.current?.send({
+      type: 'broadcast',
+      event: 'partner_activity',
+      payload: { targetTab, senderId: info?.user?.id },
+    });
+  }, [info?.user?.id]);
 
   const refreshPet = useCallback(async () => {
     try {
@@ -18,16 +36,66 @@ export function useCoupleSpace() {
 
   const refresh = useCallback(async () => {
     try {
-      const [i, s, p] = await Promise.all([
+      const [i, s, p, c, m] = await Promise.all([
         api.me(),
         api.stories(),
         api.getPet().catch(() => ({ pet: null })),
+        api.chatList().catch(() => ({ messages: [] })),
+        api.memories().catch(() => ({ memories: [] })),
       ]);
+
+      const prev = prevRef.current;
+      if (prev.moodAt !== null && i?.partner?.moodAt && i.partner.moodAt !== prev.moodAt) {
+        markUnread('home');
+      }
+      const newestPartnerStory = (s.stories || []).find((st) => st.authorId !== i.user.id);
+      if (prev.storyId !== null && newestPartnerStory && newestPartnerStory.id !== prev.storyId) {
+        markUnread('stories');
+      }
+      const newestMem = (m.memories || [])[0];
+      if (prev.memId !== null && newestMem && newestMem.id !== prev.memId) {
+        markUnread('memories');
+      }
+      const lastMsg = (c.messages || [])[c.messages?.length - 1];
+      if (prev.chatId !== null && lastMsg && lastMsg.id !== prev.chatId && lastMsg.senderId !== i.user.id) {
+        markUnread('chat');
+      }
+      const eqStr = p?.pet ? JSON.stringify(p.pet.equipped) : '';
+      if (prev.petEq !== null && eqStr && eqStr !== prev.petEq) {
+        markUnread('home');
+      }
+
+      prevRef.current = {
+        moodAt: i?.partner?.moodAt || 0,
+        storyId: newestPartnerStory?.id || 0,
+        memId: newestMem?.id || 0,
+        chatId: lastMsg?.id || 0,
+        petEq: eqStr,
+      };
+
       setInfo(i); setStories(s.stories); if (p?.pet) setPet(p.pet); setStatus('ready');
     } catch (e) {
       if (e.status === 401) { setToken(null); setStatus('anon'); } else setError(e.message);
     }
-  }, []);
+  }, [markUnread]);
+
+  // Realtime Broadcast listener untuk menyalakan dot indikator di sidebar secara instan
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !info?.inviteCode || !info?.user?.id) return undefined;
+    const ch = supabase
+      .channel(`notify-${info.inviteCode}`, { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'partner_activity' }, ({ payload }) => {
+        if (!payload || payload.senderId === info.user.id) return;
+        markUnread(payload.targetTab || 'home');
+        refresh();
+      })
+      .subscribe();
+    notifyChannelRef.current = ch;
+    return () => {
+      supabase.removeChannel(ch);
+      notifyChannelRef.current = null;
+    };
+  }, [info?.inviteCode, info?.user?.id, markUnread, refresh]);
 
   useEffect(() => { if (getToken()) refresh(); }, [refresh]);
   useEffect(() => {
@@ -57,8 +125,17 @@ export function useCoupleSpace() {
     logout: () => { setToken(null); setInfo(null); setStories([]); setPet(null); setStatus('anon'); },
     setName: (name) => run(() => api.setName(name)),
     setPassword: (password) => run(() => api.setPassword(password)),
-    setMood: async (mood) => { setInfo((i) => ({ ...i, user: { ...i.user, mood, moodAt: Date.now() } })); return run(() => api.setMood(mood)); },
-    add: (v) => run(() => api.addStory(v)),
+    setMood: async (mood) => {
+      setInfo((i) => ({ ...i, user: { ...i.user, mood, moodAt: Date.now() } }));
+      const ok = await run(() => api.setMood(mood));
+      if (ok) broadcastActivity('home');
+      return ok;
+    },
+    add: async (v) => {
+      const ok = await run(() => api.addStory(v));
+      if (ok && v?.visibility === 'shared') broadcastActivity('stories');
+      return ok;
+    },
     edit: (id, v) => run(() => api.editStory(id, v)),
     remove: (id) => run(() => api.delStory(id)),
     setVisibility: (id, visibility) => run(() => api.editStory(id, { visibility })),
@@ -68,9 +145,15 @@ export function useCoupleSpace() {
     refreshPet,
     claimQuest: (id) => runPet(() => api.claimQuest(id)),
     buyOutfit: (id, price) => runPet(() => api.buyOutfit(id, price)),
-    equipOutfit: (slot, id) => runPet(() => api.equipOutfit(slot, id)),
+    equipOutfit: async (slot, id) => {
+      const ok = await runPet(() => api.equipOutfit(slot, id));
+      if (ok) broadcastActivity('home');
+      return ok;
+    },
     renamePet: (name) => runPet(() => api.renamePet(name)),
     recoverStreak: () => runPet(() => api.recoverStreak()),
+    notifyChatSent: () => broadcastActivity('chat'),
+    clearUnreadTab: (tabKey) => setUnreadTabs((prev) => (prev[tabKey] ? { ...prev, [tabKey]: false } : prev)),
   };
-  return { status, info, stories, pet, error, setError, actions };
+  return { status, info, stories, pet, unreadTabs, error, setError, actions };
 }

@@ -4,15 +4,22 @@ import { Menu, Moon, Settings, Sun, X } from 'lucide-react';
 import MoodMini from './MoodMini.jsx';
 import { TABS } from './TabBar.jsx';
 
-function Nav({ tab, onTab, after }) {
+function Nav({ tab, onTab, unreadTabs = {}, after }) {
   return (
     <nav className="flex flex-col gap-1.5" aria-label="Menu utama">
       {TABS.map(([k, label, Icon]) => {
         const on = tab === k;
+        const hasUnread = Boolean(unreadTabs[k]) && !on;
         return (
           <button key={k} onClick={() => { onTab(k); after?.(); }} aria-current={on ? 'page' : undefined} className="relative rounded-2xl px-4 py-3 text-left font-bold">
             {on && <motion.span layoutId="side-pill" className="absolute inset-0 rounded-2xl bg-accent" transition={{ type: 'spring', stiffness: 420, damping: 32 }} />}
-            <motion.span className="relative flex items-center gap-3" style={{ color: on ? '#fff' : undefined }} whileHover={{ x: 4 }}><Icon size={20} />{label}</motion.span>
+            <motion.span className="relative flex items-center gap-3" style={{ color: on ? '#fff' : undefined }} whileHover={{ x: 4 }}>
+              <Icon size={20} />
+              <span>{label}</span>
+              {hasUnread && (
+                <span className="ml-auto w-2.5 h-2.5 rounded-full bg-rose-400 animate-pulse shadow-sm" title="Ada pembaruan baru" />
+              )}
+            </motion.span>
           </button>
         );
       })}
@@ -20,7 +27,7 @@ function Nav({ tab, onTab, after }) {
   );
 }
 
-function Panel({ tab, onTab, info, dark, onDark, onSettings, after }) {
+function Panel({ tab, onTab, info, dark, onDark, onSettings, unreadTabs, after }) {
   return (
     <div className="h-full flex flex-col p-4 gap-6">
       <div className="flex items-center gap-3 pt-1">
@@ -30,7 +37,7 @@ function Panel({ tab, onTab, info, dark, onDark, onSettings, after }) {
           <div className="text-xs opacity-70 truncate">{info.user.name}{info.partner ? ` & ${info.partner.name}` : ''}</div>
         </div>
       </div>
-      <Nav tab={tab} onTab={onTab} after={after} />
+      <Nav tab={tab} onTab={onTab} unreadTabs={unreadTabs} after={after} />
       <div className="mt-auto flex gap-2">
         <button className="btn-soft flex-1 justify-center" onClick={onDark}>{dark ? <Sun size={17} /> : <Moon size={17} />}{dark ? 'Terang' : 'Gelap'}</button>
         <button className="btn-soft flex-1 justify-center" onClick={() => { onSettings(); after?.(); }}><Settings size={17} />Atur</button>

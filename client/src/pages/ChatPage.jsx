@@ -29,7 +29,7 @@ async function compressChatImage(file) {
   }
 }
 
-export default function ChatPage({ info, pet, onRefreshPet, onOpenPet }) {
+export default function ChatPage({ info, pet, onRefreshPet, onOpenPet, onNotifySent }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -86,6 +86,7 @@ export default function ChatPage({ info, pet, onRefreshPet, onOpenPet }) {
           event: 'new_msg',
           payload: { message: res.message },
         });
+        onNotifySent?.(msgType === 'image' ? 'Mengirim foto 📷' : body.slice(0, 40));
       }
       if (msgType === 'text') setText('');
       await onRefreshPet?.();

@@ -19,12 +19,17 @@ import { createRestMemoryService } from './timeline/restService';
 const timelineService = createRestMemoryService();
 
 export default function App() {
-  const { status, info, stories, pet, error, setError, actions } = useCoupleSpace();
+  const { status, info, stories, pet, unreadTabs, error, setError, actions } = useCoupleSpace();
   const [settings, updateSettings, resetSettings] = useSettings();
   const theme = useMemo(() => deriveTheme(settings), [settings]);
   const [tab, setTab] = useState('home');
   const [showSettings, setShowSettings] = useState(false);
   const [showPetModal, setShowPetModal] = useState(false);
+
+  const handleTab = (nextTab) => {
+    setTab(nextTab);
+    actions.clearUnreadTab(nextTab);
+  };
 
   useEffect(() => {
     const bg = theme.vars?.['--bg'];
@@ -51,10 +56,10 @@ export default function App() {
       <div className="relative">
         {!ready ? <AuthGate actions={actions} error={error} loading={status === 'loading'} /> : (
           <>
-            <Sidebar tab={tab} onTab={setTab} info={info} dark={theme.dark} onDark={toggleDark} onSettings={() => setShowSettings(true)} />
+            <Sidebar tab={tab} onTab={handleTab} info={info} dark={theme.dark} onDark={toggleDark} onSettings={() => setShowSettings(true)} unreadTabs={unreadTabs} />
             <div className="lg:pl-64 pt-16 lg:pt-4"><main>
-              {page('home', <Home info={info} pet={pet} onChangeMood={actions.setMood} onOpenPet={() => setShowPetModal(true)} go={setTab} />)}
-              {page('chat', <ChatPage info={info} pet={pet} onRefreshPet={actions.refreshPet} onOpenPet={() => setShowPetModal(true)} />)}
+              {page('home', <Home info={info} pet={pet} onChangeMood={actions.setMood} onOpenPet={() => setShowPetModal(true)} go={handleTab} />)}
+              {page('chat', <ChatPage info={info} pet={pet} onRefreshPet={actions.refreshPet} onOpenPet={() => setShowPetModal(true)} onNotifySent={actions.notifyChatSent} />)}
               {page('stories', <StoriesPage info={info} stories={stories} actions={actions} />)}
               {page('memories', (
                 <div className="pb-8"><TimelinePage service={timelineService} currentUser={info.user.slot} pollMs={15000}

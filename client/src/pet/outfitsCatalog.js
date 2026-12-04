@@ -1,4 +1,4 @@
-// Katalog 220 Outfit & Aksesoris SVG untuk Streak Pet Nooki
+// Katalog Outfit & Aksesoris Kreatif SVG untuk Streak Pet Nooki (300+ items)
 const PALETTES = [
   { key: 'rose', label: 'Coral', color: '#fb7185', accent: '#ffe4e6' },
   { key: 'amber', label: 'Emas', color: '#f59e0b', accent: '#fef3c7' },
@@ -19,6 +19,13 @@ const STYLES = {
     ['wizard', 'Topi Penyihir', 110],
     ['cowboy', 'Topi Koboi', 95],
     ['halo', 'Halo Bercahaya', 150],
+    ['hair_bob', 'Rambut Bob', 80],
+    ['hair_spiky', 'Rambut Spiky', 85],
+    ['hair_pigtail', 'Rambut Kuncir Dua', 95],
+    ['astronaut_helm', 'Helm Astronot', 160],
+    ['doctor_cap', 'Cermin Dokter', 105],
+    ['pirate', 'Topi Bajak Laut', 125],
+    ['grad', 'Topi Wisuda', 115],
   ],
   face: [
     ['shades', 'Kacamata Hitam', 60],
@@ -41,6 +48,11 @@ const STYLES = {
     ['vest', 'Rompi Lucu', 80],
     ['sweater', 'Sweater Garis', 90],
     ['apron', 'Apron Koki', 75],
+    ['doctor_coat', 'Jas Dokter', 135],
+    ['astronaut_suit', 'Baju Astronot', 170],
+    ['detective', 'Jas Detektif', 130],
+    ['kimono', 'Kimono Tradisional', 145],
+    ['leather', 'Jaket Kulit', 140],
   ],
   hand: [
     ['wand', 'Tongkat Bintang', 95],
@@ -51,6 +63,11 @@ const STYLES = {
     ['guitar', 'Gitar Mini', 125],
     ['camera', 'Kamera Retro', 115],
     ['lantern', 'Lampion', 100],
+    ['sword', 'Pedang Ksatria', 150],
+    ['lightsaber', 'Pedang Laser', 180],
+    ['skateboard', 'Skateboard', 135],
+    ['icecream', 'Es Krim Cone', 55],
+    ['basketball', 'Bola Basket', 75],
   ],
   aura: [
     ['hearts', 'Hati Melayang', 120],
