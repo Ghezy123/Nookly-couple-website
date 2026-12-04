@@ -39,9 +39,33 @@ CREATE TABLE IF NOT EXISTS scrapbooks (
   state TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
   updated_by TEXT);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY,
+  couple_id INTEGER NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  msg_type TEXT NOT NULL DEFAULT 'text',
+  created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS couple_pets (
+  couple_id INTEGER PRIMARY KEY REFERENCES couples(id) ON DELETE CASCADE,
+  pet_name TEXT NOT NULL DEFAULT 'Nooki',
+  streak_days INTEGER NOT NULL DEFAULT 0,
+  growth_points INTEGER NOT NULL DEFAULT 0,
+  level INTEGER NOT NULL DEFAULT 1,
+  coins INTEGER NOT NULL DEFAULT 50,
+  last_streak_date TEXT,
+  active_a_date TEXT,
+  active_b_date TEXT,
+  recover_month TEXT,
+  recover_used INTEGER NOT NULL DEFAULT 0,
+  owned_items TEXT NOT NULL DEFAULT '[]',
+  equipped TEXT NOT NULL DEFAULT '{}',
+  daily_claims TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_memories_couple ON memories(couple_id, event_date DESC);
 CREATE INDEX IF NOT EXISTS idx_stories_couple ON stories(couple_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_replies_story ON replies(story_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_couple ON messages(couple_id, created_at DESC);
 `);
 
 // Migrasi aman bila database lama belum memiliki kolom password
@@ -78,4 +102,13 @@ export const q = {
   delMemory: db.prepare('DELETE FROM memories WHERE id = ?'),
   getScrapbook: db.prepare('SELECT * FROM scrapbooks WHERE couple_id = ?'),
   saveScrapbook: db.prepare('INSERT INTO scrapbooks (couple_id, state, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(couple_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, updated_by = excluded.updated_by'),
+  chatList: db.prepare('SELECT m.*, u.name AS sender_name FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.couple_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 80'),
+  chatSend: db.prepare('INSERT INTO messages (couple_id, sender_id, body, msg_type, created_at) VALUES (?, ?, ?, ?, ?)'),
+  getPet: db.prepare('SELECT * FROM couple_pets WHERE couple_id = ?'),
+  initPet: db.prepare("INSERT OR IGNORE INTO couple_pets (couple_id, updated_at) VALUES (?, ?)"),
+  savePet: db.prepare(`UPDATE couple_pets SET
+    pet_name = ?, streak_days = ?, growth_points = ?, level = ?, coins = ?,
+    last_streak_date = ?, active_a_date = ?, active_b_date = ?,
+    recover_month = ?, recover_used = ?, owned_items = ?, equipped = ?, daily_claims = ?, updated_at = ?
+    WHERE couple_id = ?`),
 };

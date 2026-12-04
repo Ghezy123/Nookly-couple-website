@@ -4,6 +4,8 @@ import { Moon, Settings, Sun } from 'lucide-react';
 import AuthGate from './components/AuthGate.jsx';
 import BattleHub from './game/BattleHub.jsx';
 import NobarPage from './nobar/NobarPage.jsx';
+import ChatPage from './pages/ChatPage.jsx';
+import PetHubModal from './pet/PetHubModal.jsx';
 import { useCoupleSpace } from './hooks/useCoupleSpace.js';
 import Home from './pages/Home.jsx';
 import StoriesPage from './pages/StoriesPage.jsx';
@@ -17,11 +19,12 @@ import { createRestMemoryService } from './timeline/restService';
 const timelineService = createRestMemoryService();
 
 export default function App() {
-  const { status, info, stories, error, setError, actions } = useCoupleSpace();
+  const { status, info, stories, pet, error, setError, actions } = useCoupleSpace();
   const [settings, updateSettings, resetSettings] = useSettings();
   const theme = useMemo(() => deriveTheme(settings), [settings]);
   const [tab, setTab] = useState('home');
   const [showSettings, setShowSettings] = useState(false);
+  const [showPetModal, setShowPetModal] = useState(false);
 
   useEffect(() => {
     const bg = theme.vars?.['--bg'];
@@ -50,7 +53,8 @@ export default function App() {
           <>
             <Sidebar tab={tab} onTab={setTab} info={info} dark={theme.dark} onDark={toggleDark} onSettings={() => setShowSettings(true)} />
             <div className="lg:pl-64 pt-16 lg:pt-4"><main>
-              {page('home', <Home info={info} onChangeMood={actions.setMood} go={setTab} />)}
+              {page('home', <Home info={info} pet={pet} onChangeMood={actions.setMood} onOpenPet={() => setShowPetModal(true)} go={setTab} />)}
+              {page('chat', <ChatPage info={info} pet={pet} onRefreshPet={actions.refreshPet} onOpenPet={() => setShowPetModal(true)} />)}
               {page('stories', <StoriesPage info={info} stories={stories} actions={actions} />)}
               {page('memories', (
                 <div className="pb-8"><TimelinePage service={timelineService} currentUser={info.user.slot} pollMs={15000}
@@ -62,6 +66,9 @@ export default function App() {
       </div>
 
       <AnimatePresence>
+        {showPetModal && pet && (
+          <PetHubModal pet={pet} info={info} actions={actions} onClose={() => setShowPetModal(false)} />
+        )}
         {showSettings && (
           <SettingsModal
             settings={settings}

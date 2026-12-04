@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 import { mountCouple } from './couple.js';
 import { mountMemories } from './memories.js';
+import { mountPetChat } from './petChat.js';
 import { attachBattle } from './battle.js';
 import { attachNobar } from './nobar.js';
 
@@ -29,6 +30,7 @@ app.use((req, res, next) => {
 app.get('/health', (_, res) => res.json({ ok: true }));
 mountCouple(app);    // akun pasangan, mood, cerita, balasan
 mountMemories(app);  // linimasa kenangan
+mountPetChat(app);   // chat berdua, streak pet, quest & outfits
 
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 if (fs.existsSync(dist)) { app.use(express.static(dist)); app.get('*', (_, res) => res.sendFile(path.join(dist, 'index.html'))); }

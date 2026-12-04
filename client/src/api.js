@@ -57,6 +57,14 @@ const restApi = {
   delMemory: (id) => req(`/memories/${id}`, { method: 'DELETE' }),
   getScrapbook: () => req('/scrapbook'),
   saveScrapbook: (state) => req('/scrapbook', { method: 'PUT', body: { state } }),
+  chatList: () => req('/chat'),
+  chatSend: (body, msgType = 'text') => req('/chat', { method: 'POST', body: { body, msgType } }),
+  getPet: () => req('/pet'),
+  claimQuest: (questId) => req('/pet/claim', { method: 'POST', body: { questId } }),
+  buyOutfit: (itemId, price) => req('/pet/buy', { method: 'POST', body: { itemId, price } }),
+  equipOutfit: (slot, itemId) => req('/pet/equip', { method: 'PUT', body: { slot, itemId } }),
+  renamePet: (petName) => req('/pet/name', { method: 'PUT', body: { petName } }),
+  recoverStreak: () => req('/pet/recover', { method: 'POST' }),
 };
 
 export const api = isSupabaseConfigured ? supabaseApi : restApi;

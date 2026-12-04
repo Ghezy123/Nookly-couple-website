@@ -235,4 +235,41 @@ export const supabaseApi = {
 
   saveScrapbook: async (state) =>
     rpc('app_save_scrapbook', { p_token: requireToken(), p_state: state, p_now: Date.now() }),
+
+  chatList: async () => rpc('app_chat_list', { p_token: requireToken() }),
+
+  chatSend: async (body, msgType = 'text') =>
+    rpc('app_chat_send', {
+      p_token: requireToken(),
+      p_body: body,
+      p_msg_type: msgType,
+      p_now: Date.now(),
+    }),
+
+  getPet: async () => rpc('app_pet_get', { p_token: requireToken(), p_now: Date.now() }),
+
+  claimQuest: async (questId) =>
+    rpc('app_pet_claim_quest', { p_token: requireToken(), p_quest_id: questId, p_now: Date.now() }),
+
+  buyOutfit: async (itemId, price) =>
+    rpc('app_pet_buy_item', {
+      p_token: requireToken(),
+      p_item_id: itemId,
+      p_price: Number(price),
+      p_now: Date.now(),
+    }),
+
+  equipOutfit: async (slot, itemId) =>
+    rpc('app_pet_equip', {
+      p_token: requireToken(),
+      p_slot: slot,
+      p_item_id: itemId || null,
+      p_now: Date.now(),
+    }),
+
+  renamePet: async (petName) =>
+    rpc('app_pet_rename', { p_token: requireToken(), p_pet_name: petName, p_now: Date.now() }),
+
+  recoverStreak: async () =>
+    rpc('app_pet_recover_streak', { p_token: requireToken(), p_now: Date.now() }),
 };
