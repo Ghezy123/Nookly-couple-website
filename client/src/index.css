@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body, #root { min-height: 100%; margin: 0; }
+html, body, #root { min-height: 100%; margin: 0; overscroll-behavior: none; }
 /* Seluruh warna UI berasal dari variabel CSS yang diset di .hub-root (lihat theme/settings.js). Palet inti: krem + coral + lilac. */
 @layer components {
   .hub-root { min-height: 100vh; background: var(--bg); background-attachment: fixed; background-size: cover; color: var(--fg); font-family: 'Plus Jakarta Sans', 'Nunito', system-ui, sans-serif; }

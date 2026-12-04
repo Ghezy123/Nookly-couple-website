@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Moon, Settings, Sun } from 'lucide-react';
 import AuthGate from './components/AuthGate.jsx';
@@ -22,6 +22,16 @@ export default function App() {
   const theme = useMemo(() => deriveTheme(settings), [settings]);
   const [tab, setTab] = useState('home');
   const [showSettings, setShowSettings] = useState(false);
+
+  useEffect(() => {
+    const bg = theme.vars?.['--bg'];
+    if (bg) {
+      document.documentElement.style.background = bg;
+      document.documentElement.style.backgroundAttachment = 'fixed';
+      document.body.style.background = bg;
+      document.body.style.backgroundAttachment = 'fixed';
+    }
+  }, [theme]);
   const ready = info && status !== 'anon';
   const toggleDark = () => updateSettings(
     theme.dark
