@@ -11,23 +11,64 @@ export const text = (v, max) => (typeof v === 'string' && v.trim().length >= 1 &
 const mood = (v) => (v == null ? null : MOODS.includes(v) ? v : undefined);
 const cat = (v) => (v == null ? null : CATEGORIES.includes(v) ? v : undefined);
 
+// Password hashing (scrypt + per-user random salt) & constant-time verification
+export function hashPassword(plain) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt:${salt}:${hash}`;
+}
+
+export function verifyPassword(plain, stored) {
+  if (!stored || typeof stored !== 'string') return { ok: false, legacy: false };
+  if (stored.startsWith('scrypt:')) {
+    const [, salt, hashHex] = stored.split(':');
+    if (!salt || !hashHex) return { ok: false, legacy: false };
+    const derived = crypto.scryptSync(plain, salt, 64);
+    const target = Buffer.from(hashHex, 'hex');
+    if (derived.length !== target.length) return { ok: false, legacy: false };
+    return { ok: crypto.timingSafeEqual(derived, target), legacy: false };
+  }
+  // Kompatibilitas akun lama (plaintext) — akan di-upgrade ke scrypt saat login berhasil
+  const a = Buffer.from(plain);
+  const b = Buffer.from(stored);
+  if (a.length !== b.length) return { ok: false, legacy: true };
+  return { ok: crypto.timingSafeEqual(a, b), legacy: true };
+}
+
+// In-memory sliding window rate limiter untuk mencegah brute-force invite code & password
+const authAttempts = new Map();
+function rateLimitAuth(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const t = now();
+  const windowMs = 15 * 60 * 1000;
+  const maxAttempts = 15;
+  const recent = (authAttempts.get(ip) || []).filter((ts) => t - ts < windowMs);
+  if (recent.length >= maxAttempts) {
+    return bad(res, 'Terlalu banyak percobaan masuk. Coba lagi beberapa menit lagi.', 429);
+  }
+  recent.push(t);
+  authAttempts.set(ip, recent);
+  next();
+}
+
 export function mountCouple(app) {
 const publicUser = (u) => (u ? { id: u.id, name: u.name, mood: u.mood, moodAt: u.mood_at } : null);
 const makeUser = (coupleId, name, password) => {
   const token = crypto.randomBytes(24).toString('hex');
-  const id = q.addUser.run(coupleId, name, token, password || null, now()).lastInsertRowid;
+  const hashed = password ? hashPassword(password) : null;
+  const id = q.addUser.run(coupleId, name, token, hashed, now()).lastInsertRowid;
   return { token, user: publicUser({ id, name, mood: null, mood_at: null }) };
 };
 
 // ---------- Auth / pasangan ----------
-app.post('/api/auth/create', (req, res) => {
+app.post('/api/auth/create', rateLimitAuth, (req, res) => {
   const name = text(req.body.name, 20); if (!name) return bad(res, 'Nama wajib diisi (maks 20 karakter)');
   const password = text(req.body.password, 100); if (!password || password.length < 4) return bad(res, 'Kata sandi minimal 4 karakter');
   const inviteCode = code();
   const coupleId = q.addCouple.run(inviteCode, now()).lastInsertRowid;
   res.status(201).json({ ...makeUser(coupleId, name, password), inviteCode });
 });
-app.post('/api/auth/join', (req, res) => {
+app.post('/api/auth/join', rateLimitAuth, (req, res) => {
   const name = text(req.body.name, 20); if (!name) return bad(res, 'Nama wajib diisi (maks 20 karakter)');
   const password = text(req.body.password, 100); if (!password || password.length < 4) return bad(res, 'Kata sandi minimal 4 karakter');
   const couple = q.coupleByCode.get(String(req.body.code || '').trim().toUpperCase());
@@ -36,13 +77,15 @@ app.post('/api/auth/join', (req, res) => {
   const match = users.find((u) => u.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (match) {
     if (match.password) {
-      if (match.password !== password) return bad(res, 'Kata sandi salah. Silakan coba lagi.', 401);
+      const check = verifyPassword(password, match.password);
+      if (!check.ok) return bad(res, 'Kata sandi salah. Silakan coba lagi.', 401);
+      if (check.legacy) q.setPassword.run(hashPassword(password), match.id);
     } else {
-      q.setPassword.run(password, match.id);
+      q.setPassword.run(hashPassword(password), match.id);
     }
     return res.status(200).json({ token: match.token, user: publicUser(match), inviteCode: couple.invite_code });
   }
-  if (users.length >= 2) return bad(res, `Ruang ini sudah terisi oleh ${users.map((u) => u.name).join(' atau ')}. Masukkan namamu yang terdaftar beserta kata sandinya.`, 409);
+  if (users.length >= 2) return bad(res, 'Ruang ini sudah penuh. Masukkan nama panggilan dan kata sandi akunmu yang terdaftar.', 409);
   res.status(201).json({ ...makeUser(couple.id, name, password), inviteCode: couple.invite_code });
 });
 app.get('/api/me', auth, (req, res) => {
@@ -63,7 +106,7 @@ app.put('/api/user/name', auth, (req, res) => {
 app.put('/api/user/password', auth, (req, res) => {
   const password = text(req.body.password, 100);
   if (!password || password.length < 4) return bad(res, 'Kata sandi minimal 4 karakter');
-  q.setPassword.run(password, req.user.id);
+  q.setPassword.run(hashPassword(password), req.user.id);
   res.json({ ok: true });
 });
 

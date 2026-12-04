@@ -44,6 +44,10 @@ CREATE INDEX IF NOT EXISTS idx_stories_couple ON stories(couple_id, created_at D
 CREATE INDEX IF NOT EXISTS idx_replies_story ON replies(story_id, created_at);
 `);
 
+// Migrasi aman bila database lama belum memiliki kolom password
+const userCols = db.prepare("PRAGMA table_info('users')").all().map((c) => c.name);
+if (!userCols.includes('password')) db.exec('ALTER TABLE users ADD COLUMN password TEXT');
+
 export const q = {
   addCouple: db.prepare('INSERT INTO couples (invite_code, created_at) VALUES (?, ?)'),
   coupleByCode: db.prepare('SELECT * FROM couples WHERE invite_code = ?'),

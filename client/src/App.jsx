@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Moon, Settings, Sun } from 'lucide-react';
 import AuthGate from './components/AuthGate.jsx';
 import BattleHub from './game/BattleHub.jsx';
+import NobarPage from './nobar/NobarPage.jsx';
 import { useCoupleSpace } from './hooks/useCoupleSpace.js';
 import Home from './pages/Home.jsx';
 import StoriesPage from './pages/StoriesPage.jsx';
@@ -45,6 +46,7 @@ export default function App() {
                 <div className="pb-8"><TimelinePage service={timelineService} currentUser={info.user.slot} pollMs={15000}
                   users={{ A: { name: slots.A?.name ?? 'Pasangan', color: 'var(--accent)' }, B: { name: slots.B?.name ?? 'Pasangan', color: 'var(--accent2)' } }} /></div>))}
               {page('game', <div className="px-2"><BattleHub name={info.user.name} /></div>)}
+              {page('nobar', <NobarPage info={info} />)}
             </main></div>
           </>)}
       </div>

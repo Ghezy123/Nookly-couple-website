@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
-import { Gamepad2, Home, Images, MessageCircleHeart } from 'lucide-react';
+import { Gamepad2, Home, Images, MessageCircleHeart, Tv } from 'lucide-react';
 
-export const TABS = [['home', 'Beranda', Home], ['stories', 'Cerita', MessageCircleHeart], ['memories', 'Kenangan', Images], ['game', 'Main', Gamepad2]];
+export const TABS = [['home', 'Beranda', Home], ['stories', 'Cerita', MessageCircleHeart], ['memories', 'Kenangan', Images], ['game', 'Main', Gamepad2], ['nobar', 'Nobar', Tv]];
 
 export default function TabBar({ tab, onTab }) {
   return (
