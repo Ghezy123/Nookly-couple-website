@@ -26,15 +26,38 @@ const PRESETS = {
 
 const REACTIONS = ['❤️', '😂', '😱', '😭', '🔥', '👏'];
 
-async function tuneSenders(pc, bitrate) {
+function preferHardwareVideoCodec(pc) {
+  try {
+    const caps = RTCRtpSender.getCapabilities?.('video');
+    if (!caps?.codecs?.length) return;
+    const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
+    const vp9 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/vp9');
+    const rest = caps.codecs.filter(
+      (c) => !['video/h264', 'video/vp9'].includes(c.mimeType.toLowerCase())
+    );
+    const ordered = [...h264, ...vp9, ...rest];
+    pc.getTransceivers().forEach((tr) => {
+      if (tr.sender?.track?.kind === 'video' && tr.setCodecPreferences) {
+        tr.setCodecPreferences(ordered);
+      }
+    });
+  } catch {
+    /* fallback to browser default codec */
+  }
+}
+
+async function tuneSenders(pc, bitrate, fps) {
   for (const sender of pc.getSenders()) {
     if (!sender.track) continue;
     try {
       const params = sender.getParameters();
       if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
       if (sender.track.kind === 'video') {
+        params.encodings[0].minBitrate = 800_000;
         params.encodings[0].maxBitrate = bitrate;
-        params.degradationPreference = 'maintain-resolution';
+        params.encodings[0].maxFramerate = fps;
+        // Prioritaskan kelancaran FPS agar video tidak patah-patah
+        params.degradationPreference = 'maintain-framerate';
       } else if (sender.track.kind === 'audio') {
         params.encodings[0].maxBitrate = 192_000;
       }
@@ -199,9 +222,10 @@ export default function NobarPage({ info }) {
     };
 
     const preset = PRESETS[quality] || PRESETS['720p'];
+    preferHardwareVideoCodec(pc);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    await tuneSenders(pc, preset.bitrate);
+    await tuneSenders(pc, preset.bitrate, fps);
     sigRef.current.sendSignal({ type: 'offer', sdp: pc.localDescription });
     sigRef.current.sendState({ active: true, quality, fps, hasAudio: stream.getAudioTracks().length > 0 });
   }, [cleanupPeer, fps, quality]);
@@ -264,6 +288,14 @@ export default function NobarPage({ info }) {
           };
 
           pc.ontrack = (ev) => {
+            // Tambah buffer kecil (250ms) agar gerakan video mulus tidak patah-patah akibat jitter WiFi
+            try {
+              if (ev.receiver) {
+                if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0.25;
+                if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 250;
+              }
+            } catch { /* ignore */ }
+
             const stream = ev.streams?.[0] || new MediaStream([ev.track]);
             remoteStreamRef.current = stream;
             if (remoteVideoRef.current) {
@@ -428,12 +460,17 @@ export default function NobarPage({ info }) {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // Pasang localStream ke preview video setelah elemen <video> ter-mount saat mode berubah dari 'idle'
+  // Pasang localStream/remoteStream ke elemen <video> setelah ter-mount saat mode berubah dari 'idle'
   useEffect(() => {
     if (mode === 'hosting-screen' && hostVideoRef.current && localStreamRef.current) {
       hostVideoRef.current.srcObject = localStreamRef.current;
       hostVideoRef.current.muted = true;
       hostVideoRef.current.play().catch(() => {});
+    }
+    if (mode === 'watching' && remoteVideoRef.current && remoteStreamRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      remoteVideoRef.current.muted = true;
+      remoteVideoRef.current.play().catch(() => {});
     }
   }, [mode]);
 
