@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Eye,
+  EyeOff,
   Film,
   Maximize,
   Minimize,
   Monitor,
   Radio,
+  RefreshCw,
   Square,
   Tv,
   Upload,
@@ -13,76 +16,59 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { createNobarSignaling } from './nobarSignaling.js';
-
-const ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-];
-
-const PRESETS = {
-  '720p': { width: 1280, height: 720, bitrate: 2_800_000, label: '720p HD' },
-  '1080p': { width: 1920, height: 1080, bitrate: 5_000_000, label: '1080p FHD' },
-};
+import {
+  applySenderTuning,
+  buildIceServers,
+  CODEC_OPTIONS,
+  getTargetBitrates,
+  mungeSdpBitrate,
+  orderVideoCodecs,
+  PRESETS,
+  PRIORITY_MODES,
+} from './webrtcUtils.js';
 
 const REACTIONS = ['❤️', '😂', '😱', '😭', '🔥', '👏'];
+const MAX_ICE_RETRIES = 3;
 
-function preferHardwareVideoCodec(pc) {
+function applyPreferredCodec(pc, preferredCodec) {
   try {
     const caps = RTCRtpSender.getCapabilities?.('video');
     if (!caps?.codecs?.length) return;
-    const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
-    const vp9 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/vp9');
-    const rest = caps.codecs.filter(
-      (c) => !['video/h264', 'video/vp9'].includes(c.mimeType.toLowerCase())
-    );
-    const ordered = [...h264, ...vp9, ...rest];
+    const ordered = orderVideoCodecs(caps.codecs, preferredCodec);
     pc.getTransceivers().forEach((tr) => {
-      if (tr.sender?.track?.kind === 'video' && tr.setCodecPreferences) {
-        tr.setCodecPreferences(ordered);
+      if (tr.sender?.track?.kind === 'video' && typeof tr.setCodecPreferences === 'function') {
+        try {
+          tr.setCodecPreferences(ordered);
+        } catch {
+          /* abaikan bila browser menolak kombinasi codec tertentu */
+        }
       }
     });
   } catch {
-    /* fallback to browser default codec */
+    /* fallback ke codec bawaan browser */
   }
 }
 
-async function tuneSenders(pc, bitrate, fps) {
-  for (const sender of pc.getSenders()) {
-    if (!sender.track) continue;
-    try {
-      const params = sender.getParameters();
-      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-      if (sender.track.kind === 'video') {
-        params.encodings[0].minBitrate = 800_000;
-        params.encodings[0].maxBitrate = bitrate;
-        params.encodings[0].maxFramerate = fps;
-        // Prioritaskan kelancaran FPS agar video tidak patah-patah
-        params.degradationPreference = 'maintain-framerate';
-      } else if (sender.track.kind === 'audio') {
-        params.encodings[0].maxBitrate = 192_000;
-      }
-      await sender.setParameters(params);
-    } catch {
-      /* browser may ignore optional encoding params */
-    }
-  }
-}
-
-export default function NobarPage({ info }) {
+export default function NobarPage({ info, onActiveChange }) {
   const roomCode = info?.inviteCode || 'COUPLE';
   const myName = info?.user?.name || 'Kamu';
   const partnerName = info?.partner?.name || 'Pasangan';
 
+  const iceServers = useMemo(() => buildIceServers(import.meta.env), []);
+
   const [members, setMembers] = useState([]);
   const [quality, setQuality] = useState('720p');
-  const [fps, setFps] = useState(30);
+  const [fps, setFps] = useState(60);
+  const [priority, setPriority] = useState('balanced');
+  const [codec, setCodec] = useState('auto');
   const [mode, setMode] = useState('idle'); // 'idle' | 'hosting-screen' | 'hosting-file' | 'watching'
   const [hasAudio, setHasAudio] = useState(true);
+  const [hidePreview, setHidePreview] = useState(false);
   const [fileUrl, setFileUrl] = useState(null);
   const [fileName, setFileName] = useState('');
-  const [connState, setConnState] = useState('idle'); // 'idle' | 'connecting' | 'connected' | 'failed'
+  const [connState, setConnState] = useState('idle'); // 'idle' | 'connecting' | 'reconnecting' | 'connected' | 'failed'
   const [liveStats, setLiveStats] = useState(null);
-  const [volume, setVolume] = useState(100); // 0 - 250%
+  const [volume, setVolume] = useState(100); // 0 - 300%
   const [audioLocked, setAudioLocked] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [err, setErr] = useState('');
@@ -93,8 +79,22 @@ export default function NobarPage({ info }) {
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingIceRef = useRef([]);
+  const iceRetryTimerRef = useRef(null);
+  const iceRetryCountRef = useRef(0);
+  const makingOfferRef = useRef(false);
+  const prevBytesRef = useRef({ bytes: 0, ts: 0 });
+  const attachedAudioTrackIdRef = useRef(null);
+  const fileUrlRef = useRef(null);
+  fileUrlRef.current = fileUrl;
+
   const modeRef = useRef(mode);
   modeRef.current = mode;
+
+  const settingsRef = useRef({ quality, fps, priority, codec });
+  settingsRef.current = { quality, fps, priority, codec };
+
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
 
   const hostVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -102,26 +102,45 @@ export default function NobarPage({ info }) {
   const playerBoxRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // Web Audio API refs untuk booster 2x (200% - 250%)
+  // Web Audio API refs: Source -> GainNode (0-300%) -> Limiter/Compressor -> Destination
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const sourceNodeRef = useRef(null);
 
   const partnerOnline = members.some((m) => m.id !== sigRef.current?.myId);
 
+  // Beri tahu App agar background polling berat dijeda selama Nobar aktif
+  useEffect(() => {
+    onActiveChange?.(mode !== 'idle');
+    return () => onActiveChange?.(false);
+  }, [mode, onActiveChange]);
+
+  const clearIceRetryTimer = useCallback(() => {
+    if (iceRetryTimerRef.current) {
+      clearTimeout(iceRetryTimerRef.current);
+      iceRetryTimerRef.current = null;
+    }
+  }, []);
+
   const cleanupPeer = useCallback(() => {
+    clearIceRetryTimer();
     pendingIceRef.current = [];
+    prevBytesRef.current = { bytes: 0, ts: 0 };
+    attachedAudioTrackIdRef.current = null;
+    makingOfferRef.current = false;
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
       pcRef.current.ontrack = null;
       pcRef.current.onconnectionstatechange = null;
+      pcRef.current.oniceconnectionstatechange = null;
       pcRef.current.close();
       pcRef.current = null;
     }
     setLiveStats(null);
-  }, []);
+  }, [clearIceRetryTimer]);
 
   const cleanupAudioGraph = useCallback(() => {
+    attachedAudioTrackIdRef.current = null;
     try {
       sourceNodeRef.current?.disconnect();
     } catch { /* ignore */ }
@@ -137,6 +156,7 @@ export default function NobarPage({ info }) {
   const stopAll = useCallback((notify = true) => {
     cleanupPeer();
     cleanupAudioGraph();
+    iceRetryCountRef.current = 0;
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
@@ -145,92 +165,190 @@ export default function NobarPage({ info }) {
       remoteStreamRef.current.getTracks().forEach((t) => t.stop());
       remoteStreamRef.current = null;
     }
+    if (hostVideoRef.current) hostVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     if (audioPullRef.current) audioPullRef.current.srcObject = null;
-    if (fileUrl) URL.revokeObjectURL(fileUrl);
+    if (fileUrlRef.current) {
+      URL.revokeObjectURL(fileUrlRef.current);
+      fileUrlRef.current = null;
+    }
     setFileUrl(null);
     setFileName('');
+    setHidePreview(false);
     setMode('idle');
     setConnState('idle');
     setHasAudio(true);
     if (notify) sigRef.current?.sendState({ active: false });
-  }, [cleanupAudioGraph, cleanupPeer, fileUrl]);
+  }, [cleanupAudioGraph, cleanupPeer]);
 
-  // Setup AudioContext + Compressor + GainNode (0% - 250%)
+  // Setup AudioContext: Gain (boost dulu) -> DynamicsCompressor (brickwall limiter anti-pecah!)
   const setupAudioBooster = useCallback((stream) => {
+    const audioTrack = stream?.getAudioTracks?.()[0];
+    if (!audioTrack) return;
+    if (attachedAudioTrackIdRef.current === audioTrack.id && audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+      return; // Hindari reset ganda saat ontrack terpanggil untuk video + audio
+    }
     cleanupAudioGraph();
-    if (!stream || stream.getAudioTracks().length === 0) return;
+    attachedAudioTrackIdRef.current = audioTrack.id;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const ctx = new AC({ latencyHint: 'playback' });
       const src = ctx.createMediaStreamSource(stream);
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -12;
-      comp.knee.value = 20;
-      comp.ratio.value = 6;
-      comp.attack.value = 0.003;
-      comp.release.value = 0.15;
 
       const gain = ctx.createGain();
-      gain.gain.value = volume / 100;
+      gain.gain.value = volumeRef.current / 100;
 
-      src.connect(comp).connect(gain).connect(ctx.destination);
+      // Limiter setelah gain: dialog pelan ikut terangkat besar, tapi ledakan tidak clipping/pecah
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -3;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.1;
+
+      src.connect(gain).connect(limiter).connect(ctx.destination);
       audioCtxRef.current = ctx;
       gainNodeRef.current = gain;
       sourceNodeRef.current = src;
 
       if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => setAudioLocked(true));
+        ctx.resume().then(() => {
+          if (ctx.state === 'suspended') setAudioLocked(true);
+        }).catch(() => setAudioLocked(true));
       }
     } catch {
-      /* fallback ke audio tag standar bila WebAudio tidak tersedia */
       if (remoteVideoRef.current) remoteVideoRef.current.muted = false;
     }
-  }, [cleanupAudioGraph, volume]);
+  }, [cleanupAudioGraph]);
 
-  // Update gain secara real-time saat slider volume digeser
+  // Update gain secara real-time saat slider volume digeser (tanpa recreate AudioContext)
   useEffect(() => {
     if (gainNodeRef.current && audioCtxRef.current) {
       gainNodeRef.current.gain.setTargetAtTime(volume / 100, audioCtxRef.current.currentTime, 0.03);
     }
   }, [volume]);
 
-  // Buat offer WebRTC ke pasangan (dipanggil oleh Host)
-  const sendOffer = useCallback(async (stream) => {
-    if (!stream || !sigRef.current) return;
-    cleanupPeer();
-    setConnState('connecting');
+  const sendOfferRef = useRef(null);
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    pcRef.current = pc;
+  // Buat offer WebRTC ke pasangan (Host) — mendukung negosiasi baru maupun ICE restart mulus
+  const sendOffer = useCallback(async (stream, { iceRestart = false } = {}) => {
+    if (!stream || !sigRef.current || makingOfferRef.current) return;
+    makingOfferRef.current = true;
 
-    stream.getTracks().forEach((track) => {
-      if (track.kind === 'audio' && 'contentHint' in track) {
-        track.contentHint = 'music';
+    try {
+      const { quality: q, fps: f, priority: pr, codec: cd } = settingsRef.current;
+      const pMode = PRIORITY_MODES[pr] || PRIORITY_MODES.balanced;
+      const bitrates = getTargetBitrates(q, f);
+
+      let pc = pcRef.current;
+      const canRestartExisting = iceRestart && pc && pc.signalingState !== 'closed';
+
+      if (!canRestartExisting) {
+        cleanupPeer();
+        makingOfferRef.current = true;
+        setConnState('connecting');
+
+        pc = new RTCPeerConnection({
+          iceServers,
+          bundlePolicy: 'max-bundle',
+          rtcpMuxPolicy: 'require',
+          iceCandidatePoolSize: 4,
+        });
+        pcRef.current = pc;
+
+        stream.getTracks().forEach((track) => {
+          if (track.kind === 'audio' && 'contentHint' in track) {
+            track.contentHint = 'music';
+          } else if (track.kind === 'video' && 'contentHint' in track) {
+            track.contentHint = pMode.contentHint;
+          }
+          pc.addTrack(track, stream);
+        });
+
+        pc.onicecandidate = (e) => {
+          if (e.candidate) sigRef.current?.sendSignal({ type: 'ice', candidate: e.candidate });
+        };
+
+        const scheduleRestart = () => {
+          if (iceRetryTimerRef.current || !localStreamRef.current) return;
+          if (iceRetryCountRef.current >= MAX_ICE_RETRIES) {
+            setConnState('failed');
+            return;
+          }
+          setConnState('reconnecting');
+          iceRetryTimerRef.current = setTimeout(() => {
+            iceRetryTimerRef.current = null;
+            const cur = pcRef.current;
+            if (!cur || ['disconnected', 'failed'].includes(cur.connectionState) || ['disconnected', 'failed'].includes(cur.iceConnectionState)) {
+              iceRetryCountRef.current += 1;
+              sendOfferRef.current?.(localStreamRef.current, { iceRestart: true });
+            }
+          }, 2500);
+        };
+
+        pc.onconnectionstatechange = () => {
+          const st = pc.connectionState;
+          if (st === 'connected') {
+            clearIceRetryTimer();
+            iceRetryCountRef.current = 0;
+            setConnState('connected');
+          } else if (st === 'disconnected' || st === 'failed') {
+            scheduleRestart();
+          }
+        };
+
+        applyPreferredCodec(pc, cd);
+      } else {
+        setConnState('reconnecting');
+        pc.restartIce?.();
       }
-      pc.addTrack(track, stream);
-    });
 
-    pc.onicecandidate = (e) => {
-      if (e.candidate) sigRef.current?.sendSignal({ type: 'ice', candidate: e.candidate });
-    };
+      const rawOffer = await pc.createOffer(canRestartExisting ? { iceRestart: true } : undefined);
+      const tunedSdp = mungeSdpBitrate(rawOffer.sdp, { ...bitrates, audioKbps: 256 });
+      try {
+        await pc.setLocalDescription({ type: rawOffer.type, sdp: tunedSdp });
+      } catch {
+        await pc.setLocalDescription(rawOffer);
+      }
 
-    pc.onconnectionstatechange = () => {
-      const st = pc.connectionState;
-      if (st === 'connected') setConnState('connected');
-      else if (st === 'failed' || st === 'disconnected') setConnState('failed');
-    };
+      await applySenderTuning(pc, {
+        maxKbps: bitrates.maxKbps,
+        fps: f,
+        degradation: pMode.degradation,
+        audioKbps: 256,
+      });
 
-    const preset = PRESETS[quality] || PRESETS['720p'];
-    preferHardwareVideoCodec(pc);
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await tuneSenders(pc, preset.bitrate, fps);
-    sigRef.current.sendSignal({ type: 'offer', sdp: pc.localDescription });
-    sigRef.current.sendState({ active: true, quality, fps, hasAudio: stream.getAudioTracks().length > 0 });
-  }, [cleanupPeer, fps, quality]);
+      sigRef.current.sendSignal({
+        type: 'offer',
+        sdp: pc.localDescription,
+        bufferMs: pMode.bufferMs,
+        quality: q,
+        fps: f,
+      });
+      sigRef.current.sendState({
+        active: true,
+        quality: q,
+        fps: f,
+        priority: pr,
+        hasAudio: stream.getAudioTracks().length > 0,
+      });
+    } catch (e) {
+      console.error('sendOffer error:', e);
+      setConnState('failed');
+    } finally {
+      makingOfferRef.current = false;
+    }
+  }, [cleanupPeer, clearIceRetryTimer, iceServers]);
 
-  // Signaling lifecycle
+  sendOfferRef.current = sendOffer;
+
+  const stopAllRef = useRef(stopAll);
+  stopAllRef.current = stopAll;
+
+  const setupAudioBoosterRef = useRef(setupAudioBooster);
+  setupAudioBoosterRef.current = setupAudioBooster;
+
+  // Signaling lifecycle (menggunakan refs agar tidak kena stale closure maupun reset koneksi)
   useEffect(() => {
     const sig = createNobarSignaling({
       roomCode,
@@ -239,25 +357,39 @@ export default function NobarPage({ info }) {
     });
     sigRef.current = sig;
 
+    const unsubConnected = sig.on('connected', () => {
+      // Jika penonton baru bergabung saat host sudah live, minta offer dengan sopan
+      if (modeRef.current === 'idle') {
+        sig.sendSignal({ type: 'request_offer' });
+      }
+    });
+
     const unsubPresence = sig.on('presence', (list) => {
       setMembers(list);
       const hasPartner = list.some((m) => m.id !== sig.myId);
-      // Jika host sedang aktif dan pasangan baru masuk, kirim ulang offer otomatis
-      if (hasPartner && localStreamRef.current && modeRef.current.startsWith('hosting')) {
-        sendOffer(localStreamRef.current);
+      const pc = pcRef.current;
+      const needsOffer = !pc || ['closed', 'failed'].includes(pc.connectionState);
+      // HANYA kirim offer bila belum ada koneksi aktif (tidak memutus stream yang sedang jalan!)
+      if (hasPartner && localStreamRef.current && modeRef.current.startsWith('hosting') && needsOffer) {
+        sendOfferRef.current?.(localStreamRef.current);
       }
     });
 
     const unsubState = sig.on('state', (st) => {
       if (st.active === false && modeRef.current === 'watching') {
-        stopAll(false);
+        stopAllRef.current?.(false);
       } else if (typeof st.hasAudio === 'boolean') {
         setHasAudio(st.hasAudio);
       }
     });
 
     const unsubPeerLeft = sig.on('peer_left', () => {
-      if (modeRef.current === 'watching') stopAll(false);
+      if (modeRef.current === 'watching') {
+        stopAllRef.current?.(false);
+      } else if (modeRef.current.startsWith('hosting')) {
+        cleanupPeer();
+        setConnState('idle');
+      }
     });
 
     const unsubReact = sig.on('react', ({ emote }) => {
@@ -269,48 +401,77 @@ export default function NobarPage({ info }) {
 
     const unsubSignal = sig.on('signal', async (msg) => {
       try {
+        if (msg.type === 'request_offer') {
+          if (localStreamRef.current && modeRef.current.startsWith('hosting')) {
+            const pc = pcRef.current;
+            if (!pc || pc.connectionState !== 'connected') {
+              sendOfferRef.current?.(localStreamRef.current);
+            }
+          }
+          return;
+        }
+
         if (msg.type === 'offer') {
-          cleanupPeer();
-          setMode('watching');
-          setConnState('connecting');
+          const bufferMs = Number(msg.bufferMs) || 250;
+          const bitrates = getTargetBitrates(msg.quality || '720p', msg.fps || 60);
 
-          const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-          pcRef.current = pc;
+          let pc = pcRef.current;
+          const isRestartOnSamePeer = modeRef.current === 'watching' && pc && pc.signalingState !== 'closed';
 
-          pc.onicecandidate = (e) => {
-            if (e.candidate) sig.sendSignal({ type: 'ice', candidate: e.candidate });
-          };
+          if (!isRestartOnSamePeer) {
+            cleanupPeer();
+            setMode('watching');
+            setConnState('connecting');
 
-          pc.onconnectionstatechange = () => {
-            const st = pc.connectionState;
-            if (st === 'connected') setConnState('connected');
-            else if (st === 'failed' || st === 'disconnected') setConnState('failed');
-          };
+            pc = new RTCPeerConnection({
+              iceServers,
+              bundlePolicy: 'max-bundle',
+              rtcpMuxPolicy: 'require',
+              iceCandidatePoolSize: 4,
+            });
+            pcRef.current = pc;
 
-          pc.ontrack = (ev) => {
-            // Tambah buffer kecil (250ms) agar gerakan video mulus tidak patah-patah akibat jitter WiFi
-            try {
-              if (ev.receiver) {
-                if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0.25;
-                if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 250;
+            pc.onicecandidate = (e) => {
+              if (e.candidate) sig.sendSignal({ type: 'ice', candidate: e.candidate });
+            };
+
+            pc.onconnectionstatechange = () => {
+              const st = pc.connectionState;
+              if (st === 'connected') setConnState('connected');
+              else if (st === 'disconnected') setConnState('reconnecting');
+              else if (st === 'failed') setConnState('failed');
+            };
+
+            pc.ontrack = (ev) => {
+              // Buffer kecil (250-400ms) meredam jitter Wi-Fi agar gerakan film mulus
+              try {
+                if (ev.receiver) {
+                  if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = bufferMs / 1000;
+                  if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = bufferMs;
+                }
+              } catch { /* ignore */ }
+
+              const stream = ev.streams?.[0] || remoteStreamRef.current || new MediaStream();
+              if (!stream.getTracks().includes(ev.track)) stream.addTrack(ev.track);
+              remoteStreamRef.current = stream;
+
+              if (remoteVideoRef.current && remoteVideoRef.current.srcObject !== stream) {
+                remoteVideoRef.current.srcObject = stream;
+                remoteVideoRef.current.muted = true; // Audio lewat GainNode + Limiter
+                remoteVideoRef.current.play().catch(() => {});
               }
-            } catch { /* ignore */ }
-
-            const stream = ev.streams?.[0] || new MediaStream([ev.track]);
-            remoteStreamRef.current = stream;
-            if (remoteVideoRef.current) {
-              remoteVideoRef.current.srcObject = stream;
-              remoteVideoRef.current.muted = true; // Audio lewat GainNode booster
-              remoteVideoRef.current.play().catch(() => {});
-            }
-            if (audioPullRef.current) {
-              audioPullRef.current.srcObject = stream;
-              audioPullRef.current.play().catch(() => {});
-            }
-            const audioOk = stream.getAudioTracks().length > 0;
-            setHasAudio(audioOk);
-            if (audioOk) setupAudioBooster(stream);
-          };
+              if (ev.track.kind === 'audio') {
+                if (audioPullRef.current && audioPullRef.current.srcObject !== stream) {
+                  audioPullRef.current.srcObject = stream;
+                  audioPullRef.current.play().catch(() => {});
+                }
+                setHasAudio(true);
+                setupAudioBoosterRef.current?.(stream);
+              }
+            };
+          } else {
+            setConnState('reconnecting');
+          }
 
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
           for (const c of pendingIceRef.current) {
@@ -318,8 +479,13 @@ export default function NobarPage({ info }) {
           }
           pendingIceRef.current = [];
 
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
+          const rawAnswer = await pc.createAnswer();
+          const tunedAnswerSdp = mungeSdpBitrate(rawAnswer.sdp, { ...bitrates, audioKbps: 256 });
+          try {
+            await pc.setLocalDescription({ type: rawAnswer.type, sdp: tunedAnswerSdp });
+          } catch {
+            await pc.setLocalDescription(rawAnswer);
+          }
           sig.sendSignal({ type: 'answer', sdp: pc.localDescription });
         } else if (msg.type === 'answer' && pcRef.current) {
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.sdp));
@@ -327,6 +493,17 @@ export default function NobarPage({ info }) {
             await pcRef.current.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
           }
           pendingIceRef.current = [];
+
+          // Terapkan ulang sender parameters setelah negosiasi selesai agar Chrome tidak meresetnya
+          const { quality: q, fps: f, priority: pr } = settingsRef.current;
+          const pMode = PRIORITY_MODES[pr] || PRIORITY_MODES.balanced;
+          const bitrates = getTargetBitrates(q, f);
+          await applySenderTuning(pcRef.current, {
+            maxKbps: bitrates.maxKbps,
+            fps: f,
+            degradation: pMode.degradation,
+            audioKbps: 256,
+          });
         } else if (msg.type === 'ice' && msg.candidate) {
           if (pcRef.current?.remoteDescription) {
             await pcRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
@@ -340,35 +517,70 @@ export default function NobarPage({ info }) {
     });
 
     return () => {
+      unsubConnected();
       unsubPresence();
       unsubState();
       unsubPeerLeft();
       unsubReact();
       unsubSignal();
-      stopAll(false);
+      stopAllRef.current?.(false);
       sig.destroy();
     };
-  }, [roomCode, info?.user?.id, myName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cleanupPeer, iceServers, info?.user?.id, myName, roomCode]);
 
-  // Polling resolusi & FPS aktual tiap 1 detik
+  // Polling HUD diagnosa tiap 1 detik: resolusi, FPS, bitrate Mbps, codec, ping RTT, & qualityLimitationReason
   useEffect(() => {
     if (connState !== 'connected' || !pcRef.current) return undefined;
+    prevBytesRef.current = { bytes: 0, ts: 0 };
+
     const t = setInterval(async () => {
-      if (!pcRef.current) return;
+      const pc = pcRef.current;
+      if (!pc) return;
       try {
-        const stats = await pcRef.current.getStats();
-        stats.forEach((report) => {
-          const isTarget =
-            (modeRef.current === 'watching' && report.type === 'inbound-rtp' && report.kind === 'video') ||
-            (modeRef.current.startsWith('hosting') && report.type === 'outbound-rtp' && report.kind === 'video');
-          if (isTarget && report.frameWidth && report.frameHeight) {
-            setLiveStats({
-              w: report.frameWidth,
-              h: report.frameHeight,
-              fps: Math.round(report.framesPerSecond || 0),
-            });
+        const stats = await pc.getStats();
+        let videoReport = null;
+        let rttMs = null;
+        const codecsById = new Map();
+
+        stats.forEach((r) => {
+          if (r.type === 'codec') codecsById.set(r.id, r);
+          if (r.type === 'candidate-pair' && r.state === 'succeeded' && typeof r.currentRoundTripTime === 'number') {
+            rttMs = Math.round(r.currentRoundTripTime * 1000);
+          }
+          const isWatch = modeRef.current === 'watching' && r.type === 'inbound-rtp' && r.kind === 'video';
+          const isHost = modeRef.current.startsWith('hosting') && r.type === 'outbound-rtp' && r.kind === 'video';
+          if ((isWatch || isHost) && r.frameWidth && r.frameHeight) {
+            videoReport = r;
           }
         });
+
+        if (videoReport) {
+          const totalBytes = videoReport.bytesSent ?? videoReport.bytesReceived ?? 0;
+          const nowTs = videoReport.timestamp || performance.now();
+          let mbps = null;
+          if (prevBytesRef.current.ts > 0 && nowTs > prevBytesRef.current.ts && totalBytes >= prevBytesRef.current.bytes) {
+            const bits = (totalBytes - prevBytesRef.current.bytes) * 8;
+            const secs = (nowTs - prevBytesRef.current.ts) / 1000;
+            mbps = (bits / secs / 1_000_000).toFixed(1);
+          }
+          prevBytesRef.current = { bytes: totalBytes, ts: nowTs };
+
+          const codecInfo = videoReport.codecId ? codecsById.get(videoReport.codecId) : null;
+          const codecName = codecInfo?.mimeType ? codecInfo.mimeType.split('/')[1]?.toUpperCase() : null;
+          const limit = videoReport.qualityLimitationReason && videoReport.qualityLimitationReason !== 'none'
+            ? videoReport.qualityLimitationReason
+            : null;
+
+          setLiveStats({
+            w: videoReport.frameWidth,
+            h: videoReport.frameHeight,
+            fps: Math.round(videoReport.framesPerSecond || 0),
+            mbps,
+            codec: codecName,
+            rttMs,
+            limit,
+          });
+        }
       } catch { /* ignore */ }
     }, 1000);
     return () => clearInterval(t);
@@ -379,6 +591,7 @@ export default function NobarPage({ info }) {
     setErr('');
     try {
       const preset = PRESETS[quality] || PRESETS['720p'];
+      const pMode = PRIORITY_MODES[priority] || PRIORITY_MODES.balanced;
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           width: { ideal: preset.width },
@@ -389,6 +602,8 @@ export default function NobarPage({ info }) {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
+          channelCount: 2,
+          sampleRate: 48000,
           suppressLocalAudioPlayback: false,
         },
       });
@@ -397,15 +612,9 @@ export default function NobarPage({ info }) {
       setMode('hosting-screen');
       setHasAudio(stream.getAudioTracks().length > 0);
 
-      if (hostVideoRef.current) {
-        hostVideoRef.current.srcObject = stream;
-        hostVideoRef.current.muted = true;
-        hostVideoRef.current.play().catch(() => {});
-      }
-
       const vTrack = stream.getVideoTracks()[0];
       if (vTrack) {
-        if ('contentHint' in vTrack) vTrack.contentHint = 'motion';
+        if ('contentHint' in vTrack) vTrack.contentHint = pMode.contentHint;
         vTrack.onended = () => stopAll(true);
       }
 
@@ -417,13 +626,13 @@ export default function NobarPage({ info }) {
     }
   };
 
-  // Opsi B: Putar File Video Lokal (tanpa download 5GB ke pasangan)
+  // Opsi B: Putar File Video Lokal (tanpa download ke pasangan)
   const onPickFile = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setErr('');
-    if (fileUrl) URL.revokeObjectURL(fileUrl);
+    if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
     const url = URL.createObjectURL(file);
     setFileUrl(url);
     setFileName(file.name);
@@ -460,22 +669,47 @@ export default function NobarPage({ info }) {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // Pasang localStream/remoteStream ke elemen <video> setelah ter-mount saat mode berubah dari 'idle'
+  // Pasang localStream/remoteStream ke elemen <video> saat mode/hidePreview berubah
   useEffect(() => {
-    if (mode === 'hosting-screen' && hostVideoRef.current && localStreamRef.current) {
-      hostVideoRef.current.srcObject = localStreamRef.current;
-      hostVideoRef.current.muted = true;
-      hostVideoRef.current.play().catch(() => {});
+    if (mode === 'hosting-screen' && hostVideoRef.current) {
+      if (hidePreview) {
+        hostVideoRef.current.pause();
+        hostVideoRef.current.srcObject = null;
+      } else if (localStreamRef.current) {
+        hostVideoRef.current.srcObject = localStreamRef.current;
+        hostVideoRef.current.muted = true;
+        hostVideoRef.current.play().catch(() => {});
+      }
     }
-    if (mode === 'watching' && remoteVideoRef.current && remoteStreamRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current;
-      remoteVideoRef.current.muted = true;
-      remoteVideoRef.current.play().catch(() => {});
+    if (mode === 'watching' && remoteStreamRef.current) {
+      if (remoteVideoRef.current) {
+        if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+          remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        }
+        remoteVideoRef.current.muted = true;
+        remoteVideoRef.current.play().catch(() => {});
+      }
+      if (audioPullRef.current && remoteStreamRef.current.getAudioTracks().length > 0) {
+        if (audioPullRef.current.srcObject !== remoteStreamRef.current) {
+          audioPullRef.current.srcObject = remoteStreamRef.current;
+        }
+        audioPullRef.current.play().catch(() => {});
+      }
     }
-  }, [mode]);
+  }, [mode, hidePreview]);
 
   const unlockAudio = () => {
     audioCtxRef.current?.resume().then(() => setAudioLocked(false)).catch(() => {});
+  };
+
+  const handleManualReconnect = () => {
+    iceRetryCountRef.current = 0;
+    if (mode.startsWith('hosting') && localStreamRef.current) {
+      sendOffer(localStreamRef.current, { iceRestart: false });
+    } else if (mode === 'watching') {
+      sigRef.current?.sendSignal({ type: 'request_offer' });
+      setConnState('connecting');
+    }
   };
 
   return (
@@ -495,11 +729,20 @@ export default function NobarPage({ info }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {liveStats && (
-            <span className="chip text-xs">
+            <span className="chip text-xs tabular-nums">
               <Radio size={13} className="text-emerald-400" />
               {liveStats.h}p • {liveStats.fps}fps
+              {liveStats.mbps ? ` • ${liveStats.mbps} Mbps` : ''}
+              {liveStats.codec ? ` • ${liveStats.codec}` : ''}
+              {liveStats.rttMs !== null ? ` • ${liveStats.rttMs}ms` : ''}
+            </span>
+          )}
+          {liveStats?.limit && (
+            <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center gap-1">
+              <AlertTriangle size={12} />
+              {liveStats.limit === 'bandwidth' ? 'Jaringan' : liveStats.limit === 'cpu' ? 'CPU' : liveStats.limit}
             </span>
           )}
           {mode !== 'idle' && (
@@ -519,34 +762,68 @@ export default function NobarPage({ info }) {
 
       {/* Mode Idle: Pilihan Sumber & Kualitas */}
       {mode === 'idle' && (
-        <div className="card space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm font-bold opacity-80">Kualitas Target</span>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.entries(PRESETS).map(([k, v]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setQuality(k)}
-                  className={`chip ${quality === k ? 'chip-on' : ''}`}
-                >
-                  {v.label}
-                </button>
-              ))}
-              {[30, 60].map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setFps(f)}
-                  className={`chip ${fps === f ? 'chip-on' : ''}`}
-                >
-                  {f} FPS
-                </button>
-              ))}
+        <div className="card space-y-4">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-bold opacity-80">Kualitas</span>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(PRESETS).map(([k, v]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setQuality(k)}
+                    className={`chip ${quality === k ? 'chip-on' : ''}`}
+                  >
+                    {v.label}
+                  </button>
+                ))}
+                {[30, 60].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFps(f)}
+                    className={`chip ${fps === f ? 'chip-on' : ''}`}
+                  >
+                    {f} FPS
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-bold opacity-80">Prioritas</span>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(PRIORITY_MODES).map(([k, v]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setPriority(k)}
+                    className={`chip !text-xs ${priority === k ? 'chip-on' : ''}`}
+                  >
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-bold opacity-80">Codec</span>
+              <div className="flex flex-wrap gap-1.5">
+                {CODEC_OPTIONS.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setCodec(c.key)}
+                    className={`chip !text-xs ${codec === c.key ? 'chip-on' : ''}`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3 pt-1">
             <button
               type="button"
               onClick={startScreenShare}
@@ -582,7 +859,7 @@ export default function NobarPage({ info }) {
         <div ref={playerBoxRef} className="card !p-3 space-y-3 relative overflow-hidden">
           {/* Status Audio & Koneksi */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2 text-xs font-bold">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
               <span className="badge px-2.5 py-1 rounded-full flex items-center gap-1.5">
                 <Film size={13} />
                 {mode === 'watching' ? `Menonton ${partnerName}` : mode === 'hosting-file' ? fileName : 'Share Screen'}
@@ -593,13 +870,31 @@ export default function NobarPage({ info }) {
                 </span>
               )}
               {connState === 'connecting' && <span className="opacity-70">Menghubungkan…</span>}
-              {connState === 'failed' && <span className="text-rose-400">Koneksi terputus</span>}
+              {connState === 'reconnecting' && <span className="text-amber-300">Menyambung ulang…</span>}
+              {connState === 'failed' && (
+                <button type="button" onClick={handleManualReconnect} className="chip !py-0.5 text-xs text-rose-300">
+                  <RefreshCw size={12} /> Sambung Ulang
+                </button>
+              )}
             </div>
 
-            <button type="button" className="chip text-xs" onClick={toggleFullscreen}>
-              {isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
-              {isFullscreen ? 'Keluar' : 'Layar Penuh'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              {mode === 'hosting-screen' && (
+                <button
+                  type="button"
+                  className="chip text-xs"
+                  onClick={() => setHidePreview((h) => !h)}
+                  title="Sembunyikan preview untuk hemat GPU"
+                >
+                  {hidePreview ? <Eye size={14} /> : <EyeOff size={14} />}
+                  {hidePreview ? 'Tampilkan' : 'Hemat GPU'}
+                </button>
+              )}
+              <button type="button" className="chip text-xs" onClick={toggleFullscreen}>
+                {isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+                {isFullscreen ? 'Keluar' : 'Layar Penuh'}
+              </button>
+            </div>
           </div>
 
           {/* Video Box */}
@@ -619,15 +914,24 @@ export default function NobarPage({ info }) {
                 )}
               </>
             ) : (
-              <video
-                ref={hostVideoRef}
-                src={mode === 'hosting-file' ? fileUrl : undefined}
-                controls={mode === 'hosting-file'}
-                autoPlay={mode === 'hosting-screen'}
-                playsInline
-                onPlay={mode === 'hosting-file' ? onHostFilePlay : undefined}
-                className="w-full h-full object-contain"
-              />
+              <>
+                <video
+                  ref={hostVideoRef}
+                  src={mode === 'hosting-file' ? fileUrl : undefined}
+                  controls={mode === 'hosting-file'}
+                  autoPlay={mode === 'hosting-screen' && !hidePreview}
+                  playsInline
+                  onPlay={mode === 'hosting-file' ? onHostFilePlay : undefined}
+                  className={`w-full h-full object-contain ${hidePreview && mode === 'hosting-screen' ? 'hidden' : ''}`}
+                />
+                {hidePreview && mode === 'hosting-screen' && (
+                  <div className="text-center text-white/70 space-y-2 p-4">
+                    <EyeOff size={28} className="mx-auto opacity-75" />
+                    <div className="text-sm font-bold">Preview dijeda (hemat GPU)</div>
+                    <div className="text-xs opacity-70">Stream tetap berjalan lancar ke {partnerName}</div>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Floating Reactions */}
@@ -644,7 +948,7 @@ export default function NobarPage({ info }) {
             </div>
           </div>
 
-          {/* Controls Bar: Audio Booster 2x (Viewer) + Reaksi */}
+          {/* Controls Bar: Audio Booster 3x + Limiter (Viewer) + Reaksi */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-1">
             {mode === 'watching' ? (
               <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-xs">
@@ -659,7 +963,7 @@ export default function NobarPage({ info }) {
                 <input
                   type="range"
                   min={0}
-                  max={250}
+                  max={300}
                   step={5}
                   value={volume}
                   onChange={(e) => setVolume(Number(e.target.value))}

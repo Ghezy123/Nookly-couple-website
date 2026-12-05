@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Moon, Settings, Sun } from 'lucide-react';
 import AuthGate from './components/AuthGate.jsx';
@@ -19,12 +19,29 @@ import { createRestMemoryService } from './timeline/restService';
 const timelineService = createRestMemoryService();
 
 export default function App() {
-  const { status, info, stories, pet, pendingRecovery, unreadTabs, error, setError, actions } = useCoupleSpace();
+  const [nobarActive, setNobarActive] = useState(false);
+  const { status, info, stories, pet, pendingRecovery, unreadTabs, error, setError, actions } = useCoupleSpace({ pausePolling: nobarActive });
   const [settings, updateSettings, resetSettings] = useSettings();
   const theme = useMemo(() => deriveTheme(settings), [settings]);
   const [tab, setTab] = useState('home');
   const [showSettings, setShowSettings] = useState(false);
   const [showPetModal, setShowPetModal] = useState(false);
+
+  const notifyMemoryRef = useRef(actions.notifyMemoryChanged);
+  notifyMemoryRef.current = actions.notifyMemoryChanged;
+  const wrappedTimelineService = useMemo(() => ({
+    ...timelineService,
+    create: async (input) => {
+      const res = await timelineService.create(input);
+      if (input?.visibility === 'shared') notifyMemoryRef.current?.();
+      return res;
+    },
+    update: async (id, patch) => {
+      const res = await timelineService.update(id, patch);
+      if (patch?.visibility === 'shared') notifyMemoryRef.current?.();
+      return res;
+    },
+  }), []);
 
   const handleTab = (nextTab) => {
     setTab(nextTab);
@@ -62,10 +79,10 @@ export default function App() {
               {page('chat', <ChatPage info={info} pet={pet} onRefreshPet={actions.refreshPet} onOpenPet={() => setShowPetModal(true)} onNotifySent={actions.notifyChatSent} />)}
               {page('stories', <StoriesPage info={info} stories={stories} actions={actions} />)}
               {page('memories', (
-                <div className="pb-8"><TimelinePage service={timelineService} currentUser={info.user.slot} pollMs={15000}
+                <div className="pb-8"><TimelinePage service={wrappedTimelineService} currentUser={info.user.slot} pollMs={tab === 'memories' && !nobarActive ? 20000 : 0}
                   users={{ A: { name: slots.A?.name ?? 'Pasangan', color: 'var(--accent)' }, B: { name: slots.B?.name ?? 'Pasangan', color: 'var(--accent2)' } }} /></div>))}
               {page('game', <div className="px-2"><BattleHub name={info.user.name} /></div>)}
-              {page('nobar', <NobarPage info={info} />)}
+              {page('nobar', <NobarPage info={info} onActiveChange={setNobarActive} />)}
             </main></div>
           </>)}
       </div>

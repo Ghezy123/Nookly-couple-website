@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getToken, setToken } from '../api.js';
 import { isSupabaseConfigured, supabase } from '../supabase.js';
 
-// State + aksi. Polling 8 dtk (asinkron: tidak perlu online bersamaan).
-export function useCoupleSpace() {
+// State + aksi. Polling ringan (dijeda saat Nobar aktif agar bandwidth/CPU tidak terganggu).
+export function useCoupleSpace({ pausePolling = false } = {}) {
   const [status, setStatus] = useState(getToken() ? 'loading' : 'anon');
   const [info, setInfo] = useState(null);
   const [stories, setStories] = useState([]);
@@ -37,12 +37,15 @@ export function useCoupleSpace() {
 
   const refresh = useCallback(async () => {
     try {
+      // Hindari unduh ulang foto base64 memories & chat setiap polling saat mode Supabase
+      // (notifikasi tab sudah dikirim instan via Supabase Realtime Broadcast).
+      const pollHeavy = !isSupabaseConfigured;
       const [i, s, p, c, m] = await Promise.all([
         api.me(),
         api.stories(),
         api.getPet().catch(() => ({ pet: null })),
-        api.chatList().catch(() => ({ messages: [] })),
-        api.memories().catch(() => ({ memories: [] })),
+        pollHeavy ? api.chatList().catch(() => ({ messages: [] })) : Promise.resolve(null),
+        pollHeavy ? api.memories().catch(() => ({ memories: [] })) : Promise.resolve(null),
       ]);
 
       const prev = prevRef.current;
@@ -53,12 +56,12 @@ export function useCoupleSpace() {
       if (prev.storyId !== null && newestPartnerStory && newestPartnerStory.id !== prev.storyId) {
         markUnread('stories');
       }
-      const newestMem = (m.memories || [])[0];
-      if (prev.memId !== null && newestMem && newestMem.id !== prev.memId) {
+      const newestMem = m ? (m.memories || [])[0] : null;
+      if (m && prev.memId !== null && newestMem && newestMem.id !== prev.memId) {
         markUnread('memories');
       }
-      const lastMsg = (c.messages || [])[c.messages?.length - 1];
-      if (prev.chatId !== null && lastMsg && lastMsg.id !== prev.chatId && lastMsg.senderId !== i.user.id) {
+      const lastMsg = c ? (c.messages || [])[c.messages?.length - 1] : null;
+      if (c && prev.chatId !== null && lastMsg && lastMsg.id !== prev.chatId && lastMsg.senderId !== i.user.id) {
         markUnread('chat');
       }
       const eqStr = p?.pet ? JSON.stringify(p.pet.equipped) : '';
@@ -69,8 +72,8 @@ export function useCoupleSpace() {
       prevRef.current = {
         moodAt: i?.partner?.moodAt || 0,
         storyId: newestPartnerStory?.id || 0,
-        memId: newestMem?.id || 0,
-        chatId: lastMsg?.id || 0,
+        memId: m ? (newestMem?.id || 0) : prev.memId,
+        chatId: c ? (lastMsg?.id || 0) : prev.chatId,
         petEq: eqStr,
       };
 
@@ -100,10 +103,11 @@ export function useCoupleSpace() {
 
   useEffect(() => { if (getToken()) refresh(); }, [refresh]);
   useEffect(() => {
-    if (status !== 'ready') return undefined;
-    const t = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
+    if (status !== 'ready' || pausePolling) return undefined;
+    const intervalMs = isSupabaseConfigured ? 20000 : 10000;
+    const t = setInterval(() => { if (!document.hidden) refresh(); }, intervalMs);
     return () => clearInterval(t);
-  }, [status, refresh]);
+  }, [status, pausePolling, refresh]);
 
   const run = async (fn) => { try { setError(''); await fn(); await refresh(); return true; } catch (e) { setError(e.message); return false; } };
   const enter = async (fn) => {
@@ -180,6 +184,7 @@ export function useCoupleSpace() {
     renamePet: (name) => runPet(() => api.renamePet(name)),
     recoverStreak: () => runPet(() => api.recoverStreak()),
     notifyChatSent: () => broadcastActivity('chat'),
+    notifyMemoryChanged: () => broadcastActivity('memories'),
     clearUnreadTab: (tabKey) => setUnreadTabs((prev) => (prev[tabKey] ? { ...prev, [tabKey]: false } : prev)),
   };
   return { status, info, stories, pet, pendingRecovery, unreadTabs, error, setError, actions };
