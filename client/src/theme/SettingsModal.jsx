@@ -32,6 +32,7 @@ export default function SettingsModal({
   userName,
   onSaveName,
   onSavePassword,
+  onGenerateRecovery,
   onClose,
   onLogout,
 }) {
@@ -296,6 +297,18 @@ export default function SettingsModal({
                     Kata sandi untuk masuk kembali jika sesi loginmu di perangkat ini berakhir.
                   </p>
                 </form>
+                {onGenerateRecovery && (
+                  <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                    <span className="text-[11px] opacity-75">Kode Pemulihan (jika lupa sandi)</span>
+                    <button
+                      type="button"
+                      onClick={() => onGenerateRecovery()}
+                      className="btn-soft !py-1.5 !px-3 text-xs font-bold shrink-0"
+                    >
+                      🔑 Buat Kode Baru
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Card Ruang Berdua */}

@@ -21,6 +21,11 @@ const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
 const toHex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 const randomCode = () => Array.from(randomBytes(6), (b) => ALPHA[b % ALPHA.length]).join('');
 const randomToken = () => toHex(randomBytes(24));
+const makeRecoveryCode = () => {
+  const part = () => Array.from(randomBytes(4), (b) => ALPHA[b % ALPHA.length]).join('');
+  return `NKLY-${part()}-${part()}`;
+};
+const normRecovery = (c) => String(c || '').trim().toUpperCase();
 
 async function pbkdf2Hex(plain, saltHex) {
   const enc = new TextEncoder();
@@ -73,18 +78,24 @@ export const supabaseApi = {
     const cleanName = String(name || '').trim().slice(0, 20);
     if (!cleanName) throw new Error('Nama wajib diisi (maks 20 karakter)');
     const cleanPassword = String(password || '').trim();
-    if (!cleanPassword || cleanPassword.length < 4) {
-      throw new Error('Kata sandi minimal 4 karakter');
+    if (!cleanPassword || cleanPassword.length < 6) {
+      throw new Error('Kata sandi minimal 6 karakter');
     }
 
-    const passwordHash = await hashPassword(cleanPassword);
-    return rpc('app_auth_create', {
+    const recoveryCode = makeRecoveryCode();
+    const [passwordHash, recoveryHash] = await Promise.all([
+      hashPassword(cleanPassword),
+      hashPassword(recoveryCode),
+    ]);
+    const res = await rpc('app_auth_create', {
       p_name: cleanName,
       p_password_hash: passwordHash,
       p_invite_code: randomCode(),
       p_token: randomToken(),
       p_now: Date.now(),
+      p_recovery_hash: recoveryHash,
     });
+    return { ...res, recoveryCode };
   },
 
   join: async (code, name, password) => {
@@ -96,13 +107,25 @@ export const supabaseApi = {
       throw new Error('Kata sandi minimal 4 karakter');
     }
 
+    const now = Date.now();
     const step1 = await rpc('app_auth_login_step1', { p_code: cleanCode, p_name: cleanName });
 
     if (step1.matched_user_id) {
+      if (step1.locked_until && step1.locked_until > now) {
+        const mins = Math.ceil((step1.locked_until - now) / 60000);
+        throw new Error(`Akun dikunci sementara. Coba lagi dalam ${mins} menit.`);
+      }
       let upgradeHash = null;
       if (step1.password_hash) {
         const check = await verifyPassword(cleanPassword, step1.password_hash);
-        if (!check.ok) throw new Error('Kata sandi salah. Silakan periksa kembali kata sandimu.');
+        if (!check.ok) {
+          const failRes = await rpc('app_auth_record_failure', { p_user_id: step1.matched_user_id, p_now: now });
+          throw new Error(
+            failRes.failed_attempts >= 5
+              ? 'Terlalu banyak percobaan salah. Akun dikunci 15 menit.'
+              : 'Kata sandi salah. Silakan periksa kembali kata sandimu.'
+          );
+        }
         if (check.legacy) upgradeHash = await hashPassword(cleanPassword);
       } else {
         upgradeHash = await hashPassword(cleanPassword);
@@ -115,24 +138,87 @@ export const supabaseApi = {
         p_name: cleanName,
         p_password_hash: upgradeHash,
         p_token: null,
-        p_now: Date.now(),
+        p_now: now,
       });
     }
 
+    if (cleanPassword.length < 6) {
+      throw new Error('Kata sandi akun baru minimal 6 karakter');
+    }
     if (step1.user_count >= 2) {
       throw new Error('Ruang ini sudah penuh. Masukkan nama panggilan dan kata sandi akunmu yang terdaftar.');
     }
 
-    const newHash = await hashPassword(cleanPassword);
-    return rpc('app_auth_login_step2', {
+    const recoveryCode = makeRecoveryCode();
+    const [newHash, recoveryHash] = await Promise.all([
+      hashPassword(cleanPassword),
+      hashPassword(recoveryCode),
+    ]);
+    const res = await rpc('app_auth_login_step2', {
       p_couple_id: step1.couple_id,
       p_matched_user_id: null,
       p_expected_hash: null,
       p_name: cleanName,
       p_password_hash: newHash,
       p_token: randomToken(),
-      p_now: Date.now(),
+      p_now: now,
+      p_recovery_hash: recoveryHash,
     });
+    return { ...res, recoveryCode };
+  },
+
+  resetPassword: async (code, name, recoveryCode, newPassword) => {
+    const cleanName = String(name || '').trim().slice(0, 20);
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const cleanRec = normRecovery(recoveryCode);
+    const cleanNew = String(newPassword || '').trim();
+    if (!cleanName || !cleanCode || !cleanRec || cleanNew.length < 6) {
+      throw new Error('Lengkapi semua kolom (sandi baru min. 6 karakter)');
+    }
+
+    const now = Date.now();
+    const step1 = await rpc('app_auth_login_step1', { p_code: cleanCode, p_name: cleanName });
+    if (!step1.matched_user_id) throw new Error('Akun tidak ditemukan di ruang ini');
+    if (step1.locked_until && step1.locked_until > now) {
+      const mins = Math.ceil((step1.locked_until - now) / 60000);
+      throw new Error(`Akun dikunci sementara. Coba lagi dalam ${mins} menit.`);
+    }
+    if (!step1.recovery_hash) {
+      throw new Error('Akun ini belum memiliki kode pemulihan. Buat di Pengaturan saat login.');
+    }
+
+    const recCheck = await verifyPassword(cleanRec, step1.recovery_hash);
+    if (!recCheck.ok) {
+      const failRes = await rpc('app_auth_record_failure', { p_user_id: step1.matched_user_id, p_now: now });
+      throw new Error(
+        failRes.failed_attempts >= 5
+          ? 'Terlalu banyak percobaan salah. Akun dikunci 15 menit.'
+          : 'Kode pemulihan salah.'
+      );
+    }
+
+    const nextRecovery = makeRecoveryCode();
+    const [newPassHash, nextRecHash] = await Promise.all([
+      hashPassword(cleanNew),
+      hashPassword(nextRecovery),
+    ]);
+    const res = await rpc('app_auth_reset_password', {
+      p_couple_id: step1.couple_id,
+      p_user_id: step1.matched_user_id,
+      p_expected_recovery_hash: step1.recovery_hash,
+      p_new_password_hash: newPassHash,
+      p_new_token: randomToken(),
+      p_new_recovery_hash: nextRecHash,
+      p_now: now,
+    });
+    return { ...res, recoveryCode: nextRecovery };
+  },
+
+  generateRecoveryCode: async () => {
+    const recoveryCode = makeRecoveryCode();
+    const recoveryHash = await hashPassword(recoveryCode);
+    await rpc('app_user_set_recovery', { p_token: requireToken(), p_recovery_hash: recoveryHash });
+    return { recoveryCode };
   },
 
   me: async () => rpc('app_me', { p_token: requireToken() }),

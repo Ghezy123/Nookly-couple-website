@@ -68,16 +68,23 @@ CREATE INDEX IF NOT EXISTS idx_replies_story ON replies(story_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_couple ON messages(couple_id, created_at DESC);
 `);
 
-// Migrasi aman bila database lama belum memiliki kolom password
+// Migrasi aman bila database lama belum memiliki kolom keamanan akun
 const userCols = db.prepare("PRAGMA table_info('users')").all().map((c) => c.name);
 if (!userCols.includes('password')) db.exec('ALTER TABLE users ADD COLUMN password TEXT');
+if (!userCols.includes('recovery_hash')) db.exec('ALTER TABLE users ADD COLUMN recovery_hash TEXT');
+if (!userCols.includes('failed_attempts')) db.exec('ALTER TABLE users ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0');
+if (!userCols.includes('locked_until')) db.exec('ALTER TABLE users ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0');
 
 export const q = {
   addCouple: db.prepare('INSERT INTO couples (invite_code, created_at) VALUES (?, ?)'),
   coupleByCode: db.prepare('SELECT * FROM couples WHERE invite_code = ?'),
   coupleById: db.prepare('SELECT * FROM couples WHERE id = ?'),
-  addUser: db.prepare('INSERT INTO users (couple_id, name, token, password, created_at) VALUES (?, ?, ?, ?, ?)'),
+  addUser: db.prepare('INSERT INTO users (couple_id, name, token, password, recovery_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
   setPassword: db.prepare('UPDATE users SET password = ? WHERE id = ?'),
+  setRecovery: db.prepare('UPDATE users SET recovery_hash = ? WHERE id = ?'),
+  recordFailure: db.prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?'),
+  resetFailures: db.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?'),
+  resetPasswordAndToken: db.prepare('UPDATE users SET password = ?, token = ?, recovery_hash = ?, failed_attempts = 0, locked_until = 0 WHERE id = ?'),
   userByToken: db.prepare('SELECT * FROM users WHERE token = ?'),
   setName: db.prepare('UPDATE users SET name = ? WHERE id = ?'),
   usersOfCouple: db.prepare('SELECT * FROM users WHERE couple_id = ? ORDER BY id'),

@@ -51,19 +51,27 @@ function rateLimitAuth(req, res, next) {
   next();
 }
 
+const makeRecoveryCode = () => {
+  const part = () => Array.from({ length: 4 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join('');
+  return `NKLY-${part()}-${part()}`;
+};
+const normRecovery = (c) => String(c || '').trim().toUpperCase();
+
 export function mountCouple(app) {
 const publicUser = (u) => (u ? { id: u.id, name: u.name, mood: u.mood, moodAt: u.mood_at } : null);
 const makeUser = (coupleId, name, password) => {
   const token = crypto.randomBytes(24).toString('hex');
   const hashed = password ? hashPassword(password) : null;
-  const id = q.addUser.run(coupleId, name, token, hashed, now()).lastInsertRowid;
-  return { token, user: publicUser({ id, name, mood: null, mood_at: null }) };
+  const recoveryCode = makeRecoveryCode();
+  const recoveryHash = hashPassword(recoveryCode);
+  const id = q.addUser.run(coupleId, name, token, hashed, recoveryHash, now()).lastInsertRowid;
+  return { token, recoveryCode, user: publicUser({ id, name, mood: null, mood_at: null }) };
 };
 
 // ---------- Auth / pasangan ----------
 app.post('/api/auth/create', rateLimitAuth, (req, res) => {
   const name = text(req.body.name, 20); if (!name) return bad(res, 'Nama wajib diisi (maks 20 karakter)');
-  const password = text(req.body.password, 100); if (!password || password.length < 4) return bad(res, 'Kata sandi minimal 4 karakter');
+  const password = text(req.body.password, 100); if (!password || password.length < 6) return bad(res, 'Kata sandi minimal 6 karakter');
   const inviteCode = code();
   const coupleId = q.addCouple.run(inviteCode, now()).lastInsertRowid;
   res.status(201).json({ ...makeUser(coupleId, name, password), inviteCode });
@@ -76,17 +84,60 @@ app.post('/api/auth/join', rateLimitAuth, (req, res) => {
   const users = q.usersOfCouple.all(couple.id);
   const match = users.find((u) => u.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (match) {
+    if (match.locked_until && match.locked_until > now()) {
+      const mins = Math.ceil((match.locked_until - now()) / 60000);
+      return bad(res, `Akun dikunci sementara. Coba lagi dalam ${mins} menit.`, 429);
+    }
     if (match.password) {
       const check = verifyPassword(password, match.password);
-      if (!check.ok) return bad(res, 'Kata sandi salah. Silakan coba lagi.', 401);
+      if (!check.ok) {
+        const fails = (match.failed_attempts || 0) + 1;
+        const lockUntil = fails >= 5 ? now() + 15 * 60 * 1000 : 0;
+        q.recordFailure.run(fails, lockUntil, match.id);
+        return bad(res, fails >= 5 ? 'Terlalu banyak percobaan salah. Akun dikunci 15 menit.' : 'Kata sandi salah. Silakan coba lagi.', 401);
+      }
+      if (match.failed_attempts > 0 || match.locked_until > 0) q.resetFailures.run(match.id);
       if (check.legacy) q.setPassword.run(hashPassword(password), match.id);
     } else {
       q.setPassword.run(hashPassword(password), match.id);
     }
     return res.status(200).json({ token: match.token, user: publicUser(match), inviteCode: couple.invite_code });
   }
+  if (password.length < 6) return bad(res, 'Kata sandi akun baru minimal 6 karakter');
   if (users.length >= 2) return bad(res, 'Ruang ini sudah penuh. Masukkan nama panggilan dan kata sandi akunmu yang terdaftar.', 409);
   res.status(201).json({ ...makeUser(couple.id, name, password), inviteCode: couple.invite_code });
+});
+app.post('/api/auth/reset-password', rateLimitAuth, (req, res) => {
+  const name = text(req.body.name, 20);
+  const recoveryCode = normRecovery(req.body.recoveryCode);
+  const newPassword = text(req.body.newPassword, 100);
+  const couple = q.coupleByCode.get(String(req.body.code || '').trim().toUpperCase());
+  if (!name || !recoveryCode || !newPassword || newPassword.length < 6 || !couple) {
+    return bad(res, 'Data pemulihan tidak valid (sandi baru min. 6 karakter)');
+  }
+  const users = q.usersOfCouple.all(couple.id);
+  const match = users.find((u) => u.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (!match) return bad(res, 'Akun tidak ditemukan di ruang ini', 404);
+  if (match.locked_until && match.locked_until > now()) {
+    const mins = Math.ceil((match.locked_until - now()) / 60000);
+    return bad(res, `Akun dikunci sementara. Coba lagi dalam ${mins} menit.`, 429);
+  }
+  if (!match.recovery_hash || !verifyPassword(recoveryCode, match.recovery_hash).ok) {
+    const fails = (match.failed_attempts || 0) + 1;
+    const lockUntil = fails >= 5 ? now() + 15 * 60 * 1000 : 0;
+    q.recordFailure.run(fails, lockUntil, match.id);
+    return bad(res, 'Kode pemulihan salah atau belum dibuat.', 401);
+  }
+  // Rotasi token + hash sandi baru + terbitkan kode pemulihan baru (1x pakai)
+  const nextToken = crypto.randomBytes(24).toString('hex');
+  const nextRecovery = makeRecoveryCode();
+  q.resetPasswordAndToken.run(hashPassword(newPassword), nextToken, hashPassword(nextRecovery), match.id);
+  res.json({ token: nextToken, recoveryCode: nextRecovery, user: publicUser(match), inviteCode: couple.invite_code });
+});
+app.post('/api/user/recovery-code', auth, (req, res) => {
+  const recoveryCode = makeRecoveryCode();
+  q.setRecovery.run(hashPassword(recoveryCode), req.user.id);
+  res.json({ recoveryCode });
 });
 app.get('/api/me', auth, (req, res) => {
   const users = q.usersOfCouple.all(req.user.couple_id);

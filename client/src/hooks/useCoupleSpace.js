@@ -9,6 +9,7 @@ export function useCoupleSpace() {
   const [stories, setStories] = useState([]);
   const [pet, setPet] = useState(null);
   const [error, setError] = useState('');
+  const [pendingRecovery, setPendingRecovery] = useState('');
   const [unreadTabs, setUnreadTabs] = useState({ home: false, chat: false, stories: false, memories: false });
 
   const notifyChannelRef = useRef(null);
@@ -105,7 +106,19 @@ export function useCoupleSpace() {
   }, [status, refresh]);
 
   const run = async (fn) => { try { setError(''); await fn(); await refresh(); return true; } catch (e) { setError(e.message); return false; } };
-  const enter = async (fn) => { try { setError(''); const r = await fn(); setToken(r.token); setStatus('loading'); await refresh(); } catch (e) { setError(e.message); setStatus('anon'); } };
+  const enter = async (fn) => {
+    try {
+      setError('');
+      const r = await fn();
+      setToken(r.token);
+      if (r.recoveryCode) setPendingRecovery(r.recoveryCode);
+      setStatus('loading');
+      await refresh();
+    } catch (e) {
+      setError(e.message);
+      setStatus('anon');
+    }
+  };
 
   const runPet = async (fn) => {
     try {
@@ -122,7 +135,21 @@ export function useCoupleSpace() {
   const actions = {
     create: (name, password) => enter(() => api.create(name, password)),
     join: (code, name, password) => enter(() => api.join(code, name, password)),
-    logout: () => { setToken(null); setInfo(null); setStories([]); setPet(null); setStatus('anon'); },
+    resetPassword: (code, name, recoveryCode, newPassword) =>
+      enter(() => api.resetPassword(code, name, recoveryCode, newPassword)),
+    generateRecoveryCode: async () => {
+      try {
+        setError('');
+        const r = await api.generateRecoveryCode();
+        if (r?.recoveryCode) setPendingRecovery(r.recoveryCode);
+        return r?.recoveryCode || null;
+      } catch (e) {
+        setError(e.message);
+        return null;
+      }
+    },
+    dismissRecovery: () => setPendingRecovery(''),
+    logout: () => { setToken(null); setInfo(null); setStories([]); setPet(null); setPendingRecovery(''); setStatus('anon'); },
     setName: (name) => run(() => api.setName(name)),
     setPassword: (password) => run(() => api.setPassword(password)),
     setMood: async (mood) => {
@@ -155,5 +182,5 @@ export function useCoupleSpace() {
     notifyChatSent: () => broadcastActivity('chat'),
     clearUnreadTab: (tabKey) => setUnreadTabs((prev) => (prev[tabKey] ? { ...prev, [tabKey]: false } : prev)),
   };
-  return { status, info, stories, pet, unreadTabs, error, setError, actions };
+  return { status, info, stories, pet, pendingRecovery, unreadTabs, error, setError, actions };
 }

@@ -19,7 +19,7 @@ import { createRestMemoryService } from './timeline/restService';
 const timelineService = createRestMemoryService();
 
 export default function App() {
-  const { status, info, stories, pet, unreadTabs, error, setError, actions } = useCoupleSpace();
+  const { status, info, stories, pet, pendingRecovery, unreadTabs, error, setError, actions } = useCoupleSpace();
   const [settings, updateSettings, resetSettings] = useSettings();
   const theme = useMemo(() => deriveTheme(settings), [settings]);
   const [tab, setTab] = useState('home');
@@ -84,9 +84,36 @@ export default function App() {
             userName={info?.user?.name}
             onSaveName={actions.setName}
             onSavePassword={actions.setPassword}
+            onGenerateRecovery={actions.generateRecoveryCode}
             onClose={() => setShowSettings(false)}
             onLogout={() => { setShowSettings(false); actions.logout(); }}
           />
+        )}
+        {pendingRecovery && ready && (
+          <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+            <div className="card max-w-sm w-full p-6 text-center space-y-3" style={{ background: 'var(--surface)' }}>
+              <div className="text-3xl">🔐</div>
+              <h3 className="font-display text-xl font-bold">Simpan Kode Pemulihanmu!</h3>
+              <p className="text-xs opacity-75">
+                Kode ini hanya ditampilkan <strong>satu kali</strong> dan dipakai untuk mereset kata sandi jika suatu saat lupa.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(pendingRecovery)}
+                className="w-full py-3 rounded-2xl bg-black/25 border border-[var(--border)] font-mono text-lg font-black tracking-widest text-accent hover:brightness-110 transition"
+                title="Klik untuk menyalin"
+              >
+                {pendingRecovery}
+              </button>
+              <button
+                type="button"
+                onClick={actions.dismissRecovery}
+                className="btn-warm w-full py-2.5 text-sm font-bold"
+              >
+                Sudah Saya Simpan ✓
+              </button>
+            </div>
+          </div>
         )}
         {error && ready && (
           <motion.div key="err" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="alert" onClick={() => setError('')}

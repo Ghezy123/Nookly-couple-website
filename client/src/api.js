@@ -40,9 +40,12 @@ async function req(path, { method = 'GET', body } = {}) {
 const restApi = {
   create: (name, password) => req('/auth/create', { method: 'POST', body: { name, password } }),
   join: (code, name, password) => req('/auth/join', { method: 'POST', body: { code, name, password } }),
+  resetPassword: (code, name, recoveryCode, newPassword) =>
+    req('/auth/reset-password', { method: 'POST', body: { code, name, recoveryCode, newPassword } }),
   me: () => req('/me'),
   setName: (name) => req('/user/name', { method: 'PUT', body: { name } }),
   setPassword: (password) => req('/user/password', { method: 'PUT', body: { password } }),
+  generateRecoveryCode: () => req('/user/recovery-code', { method: 'POST' }),
   setMood: (mood) => req('/mood', { method: 'PUT', body: { mood } }),
   stories: () => req('/stories'),
   addStory: (b) => req('/stories', { method: 'POST', body: b }),

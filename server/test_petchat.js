@@ -74,10 +74,10 @@ test('Outfit Catalog has 200+ unique items', () => {
 });
 
 test('Chat Streak, Quest Claims, Outfits Buy/Equip & 3x/Month Streak Recovery', async () => {
-  const c = await api('POST', '/api/auth/create', { body: { name: 'Ghezy', password: 'pass1' } });
+  const c = await api('POST', '/api/auth/create', { body: { name: 'Ghezy', password: 'password1' } });
   const tokenA = c.data.token;
   const code = c.data.inviteCode;
-  const j = await api('POST', '/api/auth/join', { body: { code, name: 'Anna', password: 'pass2' } });
+  const j = await api('POST', '/api/auth/join', { body: { code, name: 'Anna', password: 'password2' } });
   const tokenB = j.data.token;
 
   // 1. User A chats -> todayActiveA=true, streakDays still 0 (waiting for B)
