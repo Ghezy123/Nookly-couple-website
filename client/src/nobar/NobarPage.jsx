@@ -428,6 +428,15 @@ export default function NobarPage({ info }) {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
+  // Pasang localStream ke preview video setelah elemen <video> ter-mount saat mode berubah dari 'idle'
+  useEffect(() => {
+    if (mode === 'hosting-screen' && hostVideoRef.current && localStreamRef.current) {
+      hostVideoRef.current.srcObject = localStreamRef.current;
+      hostVideoRef.current.muted = true;
+      hostVideoRef.current.play().catch(() => {});
+    }
+  }, [mode]);
+
   const unlockAudio = () => {
     audioCtxRef.current?.resume().then(() => setAudioLocked(false)).catch(() => {});
   };
