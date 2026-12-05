@@ -88,7 +88,7 @@ export default function AuthGate({ actions, error, loading }) {
           {tab !== 'create' && (
             <input
               className="field uppercase tracking-widest font-mono"
-              placeholder="Kode ruang (6 digit)"
+              placeholder="Kode ruang"
               maxLength={6}
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -98,7 +98,7 @@ export default function AuthGate({ actions, error, loading }) {
 
           <input
             className="field"
-            placeholder="Nama panggilanmu"
+            placeholder="Nama panggilan"
             maxLength={20}
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -109,7 +109,7 @@ export default function AuthGate({ actions, error, loading }) {
             <div className="relative">
               <input
                 className="field uppercase tracking-wider font-mono pl-10"
-                placeholder="Kode pemulihan (NKLY-XXXX-XXXX)"
+                placeholder="Kode pemulihan"
                 maxLength={16}
                 value={recoveryCode}
                 onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
@@ -123,13 +123,7 @@ export default function AuthGate({ actions, error, loading }) {
             <input
               type={showPassword ? 'text' : 'password'}
               className="field pr-10"
-              placeholder={
-                tab === 'join'
-                  ? 'Kata sandi akun (min. 6 untuk akun baru)'
-                  : tab === 'forgot'
-                    ? 'Kata sandi baru (min. 6 karakter)'
-                    : 'Buat kata sandi (min. 6 karakter)'
-              }
+              placeholder={tab === 'forgot' ? 'Kata sandi baru' : 'Kata sandi'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label="Kata sandi"
@@ -161,7 +155,7 @@ export default function AuthGate({ actions, error, loading }) {
               <input
                 type={showPassword ? 'text' : 'password'}
                 className="field"
-                placeholder="Konfirmasi kata sandi"
+                placeholder="Ulangi kata sandi"
                 value={confirmPass}
                 onChange={(e) => setConfirmPass(e.target.value)}
                 aria-label="Konfirmasi kata sandi"
