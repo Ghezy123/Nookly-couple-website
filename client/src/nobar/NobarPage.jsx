@@ -1047,7 +1047,8 @@ export default function NobarPage({ info, onActiveChange }) {
                 setShowLinkBox(true);
                 setTimeout(() => linkInputRef.current?.focus(), 40);
               }}
-              className={`${!canScreenShare ? 'btn-warm' : 'btn-soft border border-accent/35'} py-4 flex-col !gap-1.5 text-center`}
+              className={`${!canScreenShare ? 'btn-warm' : 'btn-soft border'} py-4 flex-col !gap-1.5 text-center`}
+              style={canScreenShare ? { borderColor: 'color-mix(in srgb, var(--accent) 42%, transparent)' } : undefined}
             >
               <Link2 size={24} className={canScreenShare ? 'text-accent' : ''} />
               <span className="text-base">Tonton via Link</span>
@@ -1325,7 +1326,7 @@ export default function NobarPage({ info, onActiveChange }) {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto pr-1 space-y-4 text-xs leading-relaxed">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-2 pb-2 space-y-4 text-xs leading-relaxed">
               {/* 3 Cara Nobar */}
               <div className="space-y-2">
                 <div className="font-extrabold uppercase tracking-wider text-[10px] opacity-65">
@@ -1336,7 +1337,7 @@ export default function NobarPage({ info, onActiveChange }) {
                     <Link2 size={14} /> 1. Tonton via Link (Paling Ringan)
                   </div>
                   <p className="opacity-85">
-                    Cukup 1 orang tempel link video, layar pasangan langsung ikut kebuka. Paling jernih, hemat kuota, anti-lag, dan <strong>jalan di semua HP, tablet, & laptop</strong>.
+                    Cukup <strong>1 orang</strong> tempel link video — layar pasangan otomatis ikut kebuka tanpa perlu upload/download ulang. Paling jernih, hemat kuota, anti-lag, dan <strong>jalan di semua HP, tablet, & laptop</strong>.
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-[var(--chip)] space-y-1">
@@ -1352,7 +1353,7 @@ export default function NobarPage({ info, onActiveChange }) {
                     <Upload size={14} className="text-accent" /> 3. Putar File Video (Siaran Live)
                   </div>
                   <p className="opacity-85">
-                    Pilih file MP4/WebM/MKV dari perangkatmu tanpa upload ke server — videomu langsung disiarkan live ke pasangan. <em>Bisa jadi host dari Laptop & Android Chrome.</em>
+                    Cukup <strong>1 orang</strong> pilih file MP4/WebM/MKV dari perangkatnya — file tidak di-upload ke server, melainkan disiarkan live ke pasangan. <em>Bisa jadi host dari Laptop & Android Chrome.</em>
                   </p>
                 </div>
               </div>
@@ -1406,11 +1407,31 @@ export default function NobarPage({ info, onActiveChange }) {
                 </ul>
               </div>
 
-              {/* Tips iPhone/iPad */}
-              <div className="p-3 rounded-2xl border border-accent/25 bg-accent/5 space-y-1 text-[11px]">
-                <div className="font-bold text-accent">💡 Tips untuk iPhone & iPad</div>
-                <p className="opacity-85">
-                  Mau nonton video dari galeri iPad/iPhone bareng pasangan? Upload dulu ke <strong>Google Drive</strong> (ubah akses jadi <em>&ldquo;Siapa saja yang memiliki link&rdquo;</em>), lalu tempel link-nya di <strong>Tonton via Link</strong>.
+              {/* Tips Video Galeri / Google Drive & YouTube Unlisted */}
+              <div
+                className="p-3.5 rounded-2xl border space-y-2 text-[11px]"
+                style={{
+                  background: 'var(--accent-soft)',
+                  borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)',
+                }}
+              >
+                <div className="font-bold text-accent">💡 Cara Nobar Video Galeri (khusus iPhone & iPad)</div>
+                <p className="opacity-90">
+                  <strong>Cukup 1 orang saja</strong> yang upload — pasangan tidak perlu ikut upload atau download:
+                </p>
+                <ol className="list-decimal pl-4 space-y-1 opacity-90">
+                  <li>
+                    Upload video ke <strong>Google Drive</strong> → <em>Bagikan</em> → ubah akses ke <strong>&ldquo;Siapa saja yang memiliki link&rdquo;</strong> (Pelihat).
+                  </li>
+                  <li>
+                    Tunggu Drive selesai memproses video (biasanya 1–10 menit tergantung ukuran).
+                  </li>
+                  <li>
+                    Salin link lalu tempel di <strong>Tonton via Link</strong>. Video otomatis kebuka di layar pasangan, lalu tekan <strong>Play barengan</strong> (play/pause Drive masih manual).
+                  </li>
+                </ol>
+                <p className="opacity-80 pt-1 border-t border-[var(--border)]">
+                  <strong>Pro tip:</strong> Mau video pribadi yang <strong>play/pause &amp; detiknya sinkron otomatis</strong>? Upload ke <strong>YouTube</strong> dengan visibilitas <strong>Unlisted (Tidak Publik)</strong> — aman tidak muncul di pencarian, cuma kalian yang punya link yang bisa nonton.
                 </p>
               </div>
             </div>
