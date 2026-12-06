@@ -28,9 +28,9 @@ export default function StoryCard({ story, meId, actions }) {
               : <div className="w-10 h-10 rounded-full flex items-center justify-center font-display font-bold text-white text-sm" style={{ background: mine ? 'var(--accent)' : 'var(--accent2)' }}>{story.authorName[0]}</div>}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-display font-bold text-base">{mine ? 'Kamu' : story.authorName}</span>
-              {story.mood && <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: `${MOODS[story.mood].color}33` }}>{MOODS[story.mood].label}</span>}
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="font-display font-bold text-sm sm:text-base truncate max-w-[140px] sm:max-w-none">{mine ? 'Kamu' : story.authorName}</span>
+              {story.mood && <span className="text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-full shrink-0" style={{ background: `${MOODS[story.mood].color}33` }}>{MOODS[story.mood].label}</span>}
             </div>
             <div className="text-xs opacity-60">{timeAgo(story.createdAt)}{story.editedAt ? ' · diedit' : ''}</div>
           </div>
@@ -38,14 +38,14 @@ export default function StoryCard({ story, meId, actions }) {
         {mine && (
           <AnimatePresence mode="wait" initial={false}>
             <motion.span key={story.visibility} initial={{ scale: 0.6, rotate: -20, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}
-              className="inline-flex items-center gap-1 text-xs font-bold rounded-full px-2.5 py-1 text-white shadow-sm" style={{ background: shared ? 'var(--accent)' : 'var(--accent2)' }}>
+              className="shrink-0 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold rounded-full px-2.5 py-1 text-white shadow-sm" style={{ background: shared ? 'var(--accent)' : 'var(--accent2)' }}>
               {shared ? <Users size={12} /> : <Lock size={12} />}{shared ? 'Dibagikan' : 'Private'}
             </motion.span>
           </AnimatePresence>
         )}
       </header>
 
-      <p className="whitespace-pre-wrap break-words leading-relaxed text-base">{story.body}</p>
+      <p className="whitespace-pre-wrap break-words leading-relaxed text-[15px] sm:text-base">{story.body}</p>
 
       {story.reactions.length > 0 && (
         <div className="flex flex-wrap gap-2 pt-1">

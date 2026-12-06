@@ -2,7 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body, #root { min-height: 100%; margin: 0; overscroll-behavior: none; }
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  overflow-x: clip;
+}
 
 /* Scrollbar tipis & transparan agar menyatu dengan tema */
 * {
@@ -25,14 +33,29 @@ html, body, #root { min-height: 100%; margin: 0; overscroll-behavior: none; }
 }
 /* Seluruh warna UI berasal dari variabel CSS yang diset di .hub-root (lihat theme/settings.js). Palet inti: krem + coral + lilac. */
 @layer components {
-  .hub-root { min-height: 100vh; background: var(--bg); background-attachment: fixed; background-size: cover; color: var(--fg); font-family: 'Plus Jakarta Sans', 'Nunito', system-ui, sans-serif; }
-  .card { @apply rounded-3xl p-5 sm:p-6; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(60, 30, 40, .08); backdrop-filter: blur(6px); }
+  .hub-root {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--bg);
+    background-size: cover;
+    color: var(--fg);
+    font-family: 'Plus Jakarta Sans', 'Nunito', system-ui, sans-serif;
+    overflow-x: clip;
+  }
+  @media (min-width: 1024px) {
+    .hub-root { background-attachment: fixed; }
+  }
+  .card { @apply rounded-2xl sm:rounded-3xl p-4 sm:p-6; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(60, 30, 40, .08); backdrop-filter: blur(6px); }
+  .safe-pb { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+  .safe-pt { padding-top: env(safe-area-inset-top); }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
   .card-private { border-style: dashed; border-width: 2px; }
   .btn-warm { @apply rounded-2xl px-4 py-2 font-extrabold text-white inline-flex items-center gap-2 justify-center transition disabled:opacity-50 active:translate-y-[2px];
     background: var(--accent); box-shadow: 0 4px 0 rgba(0,0,0,.2), inset 0 2px 0 rgba(255,255,255,.3); }
   .btn-warm:active { box-shadow: 0 2px 0 rgba(0,0,0,.2), inset 0 2px 0 rgba(255,255,255,.3); }
   .btn-soft { @apply rounded-2xl px-3 py-2 font-bold inline-flex items-center gap-1.5 active:scale-95 transition hover:brightness-95; background: var(--chip); }
-  .field { @apply w-full rounded-2xl px-4 py-3 outline-none; background: var(--chip); border: 2px solid transparent; color: inherit; }
+  .field { @apply w-full rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 outline-none text-base sm:text-sm; background: var(--chip); border: 2px solid transparent; color: inherit; }
   .field:focus { border-color: var(--accent); }
   .field::placeholder { color: var(--fg); opacity: .5; }
   .chip { @apply rounded-full px-3 py-1 text-sm font-bold inline-flex items-center gap-1.5 transition active:scale-95; background: var(--chip); }

@@ -37,7 +37,7 @@ export default function ReplyThread({ story, meId, actions }) {
                       <div className={`group max-w-[80%] rounded-2xl px-3 py-2 ${mine ? 'bg-[var(--accent-soft)] rounded-br-md' : 'bg-chip rounded-bl-md'}`}>
                         <div className="whitespace-pre-wrap break-words">{r.body}</div>
                         <div className="text-[11px] opacity-60 mt-0.5 flex items-center gap-2">{r.authorName} · {timeAgo(r.createdAt)}
-                          {mine && <button aria-label="Hapus balasan" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => actions.delReply(story.id, r.id)}><Trash2 size={12} /></button>}</div>
+                          {mine && <button aria-label="Hapus balasan" className="opacity-65 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-0.5" onClick={() => actions.delReply(story.id, r.id)}><Trash2 size={12} /></button>}</div>
                       </div>
                     </motion.div>
                   );

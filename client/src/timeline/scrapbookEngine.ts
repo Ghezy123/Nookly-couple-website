@@ -899,8 +899,8 @@ export class ScrapbookEngine {
     const ins = this.cb.insets ? this.cb.insets() : { top: 60, right: 0, bottom: 80 };
     const w = this.viewW || window.innerWidth;
     const h = this.viewH || window.innerHeight;
-    const availW = Math.max(220, w - ins.right);
-    const availH = Math.max(220, h - ins.top - ins.bottom);
+    const availW = Math.max(150, w - ins.right);
+    const availH = Math.max(150, h - ins.top - ins.bottom);
 
     const CW = BOOK.W + BOOK.CE;
     const CH = BOOK.H + BOOK.CE * 2;

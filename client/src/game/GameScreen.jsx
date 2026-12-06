@@ -100,6 +100,8 @@ export default function Game({ seed, battle, onExit }) {
   const phaseRef = useRef(phase); phaseRef.current = phase;
   const [count, setCount] = useState(3);
   const [left, setLeft] = useState(battle?.duration || 0);
+  const leftRef = useRef(left);
+  leftRef.current = left;
   const [opp, setOpp] = useState(null);
   const [oppGameOver, setOppGameOver] = useState(null);
   const [result, setResult] = useState(null);
@@ -111,6 +113,7 @@ export default function Game({ seed, battle, onExit }) {
   const [sel, setSel] = useState(null);
   const [pt, setPt] = useState(null);
   const boardRef = useRef(null);
+  const [boardW, setBoardW] = useState(340);
   const uid = useRef(0);
   const timeUpSent = useRef(false);
   const [best, setBest] = useState(() => { try { return +localStorage.getItem('bb-best') || 0; } catch { return 0; } });
@@ -120,6 +123,24 @@ export default function Game({ seed, battle, onExit }) {
   const [taunts, setTaunts] = useState([]);
   const [showEmotes, setShowEmotes] = useState(false);
   const [tauntCd, setTauntCd] = useState(0);
+
+  // Sinkronkan ukuran balok di tray agar tidak meluap/kepotong di layar HP sempit
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    const sync = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setBoardW(w);
+    };
+    sync();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, []);
 
   const emit = (st, lines = 0) => net?.emit('state', { grid: st.grid, score: st.score, streak: st.streak, lines });
 
@@ -216,7 +237,7 @@ export default function Game({ seed, battle, onExit }) {
   const place = (i, r, c) => {
     const p = gr.current;
     if (p.over || phaseRef.current !== 'play') return false;
-    if (battle?.duration && left <= 0) return false;
+    if (battle?.duration && leftRef.current <= 0) return false;
     const s = p.hand[i];
     if (!s || !fits(p.grid, s, r, c)) return false;
     const res = applyMove(p.grid, s, r, c);
@@ -255,27 +276,37 @@ export default function Game({ seed, battle, onExit }) {
 
   useEffect(() => {
     const mv = (e) => {
-      const d = dragRef.current; if (!d) return;
-      const nd = { ...d, x: e.clientX, y: e.clientY, moved: d.moved || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 6 };
+      const d = dragRef.current;
+      if (!d || (d.pid != null && e.pointerId !== d.pid)) return;
+      const thresh = d.isTouch ? 14 : 6;
+      const nd = { ...d, x: e.clientX, y: e.clientY, moved: d.moved || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > thresh };
       dragRef.current = nd; setDrag(nd);
     };
     const up = (e) => {
-      const d = dragRef.current; if (!d) return;
+      const d = dragRef.current;
+      if (!d || (d.pid != null && e.pointerId !== d.pid)) return;
       dragRef.current = null; setDrag(null);
       const s = gr.current.hand[d.i];
       if (d.moved && s) { const a = anchor(s, e.clientX, e.clientY, d.lift); if (!place(d.i, a.r, a.c)) sfx.nope(); }
       else if (s) setSel((v) => (v === d.i ? null : d.i));
     };
-    const cancel = () => { dragRef.current = null; setDrag(null); };
+    const cancel = (e) => {
+      const d = dragRef.current;
+      if (!d || (d.pid != null && e.pointerId !== d.pid)) return;
+      dragRef.current = null; setDrag(null);
+    };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel);
     return () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); };
   }, []); // eslint-disable-line
 
   const down = (e, i) => {
     if (!g.hand[i] || g.over || phase !== 'play') return;
-    if (battle?.duration && left <= 0) return;
+    if (battle?.duration && leftRef.current <= 0) return;
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* ignore Safari */ }
     sfx.pick();
-    const d = { i, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, lift: e.pointerType === 'touch' ? 70 : 12 };
+    const isTouch = e.pointerType === 'touch';
+    const d = { i, pid: e.pointerId, isTouch, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, lift: isTouch ? 68 : 12 };
     dragRef.current = d; setDrag(d);
   };
 
@@ -298,20 +329,20 @@ export default function Game({ seed, battle, onExit }) {
   const isDraw = result && result.winnerId == null;
 
   return (
-    <div className="min-h-full flex flex-col items-center px-3 py-3 select-none relative">
+    <div className="min-h-full flex flex-col items-center px-2 sm:px-3 py-2 sm:py-3 select-none relative">
       {/* Header bar */}
-      <div className="w-full max-w-4xl flex items-center justify-between mb-2">
-        <button className="btn-soft text-sm" onClick={leave}>✕ Keluar</button>
+      <div className="w-full max-w-4xl flex items-center justify-between gap-2 mb-1.5 sm:mb-2">
+        <button className="btn-soft text-xs sm:text-sm !px-2.5 sm:!px-3 !py-1.5 sm:!py-2 shrink-0" onClick={leave}>✕ Keluar</button>
         
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {battle ? (
-            <div className={`text-2xl font-bold tabular-nums px-3 py-1 rounded-2xl ${battle.duration && left <= 15000 ? 'bg-rose-500/20 text-rose-500 animate-pulse' : ''}`}>
+            <div className={`text-lg sm:text-2xl font-bold tabular-nums px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-2xl ${battle.duration && left <= 15000 ? 'bg-rose-500/20 text-rose-500 animate-pulse' : ''}`}>
               {battle.duration ? fmt(left) : 'Survival'}
             </div>
           ) : (
             <button
               type="button"
-              className="text-2xl font-bold tabular-nums hover:opacity-75 transition cursor-pointer"
+              className="text-lg sm:text-2xl font-bold tabular-nums hover:opacity-75 transition cursor-pointer truncate"
               title="Klik untuk reset rekor skor"
               onClick={() => {
                 if (window.confirm('Reset rekor skor tertinggi ke 0?')) {
@@ -344,7 +375,7 @@ export default function Game({ seed, battle, onExit }) {
             </button>
 
             {showEmotes && (
-              <div className="absolute right-0 top-full mt-2 w-56 p-2 card shadow-2xl z-50 rounded-2xl border border-white/10 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 top-full mt-2 w-56 max-w-[calc(100vw-1.5rem)] p-2 card shadow-2xl z-50 rounded-2xl border border-white/10 animate-in fade-in zoom-in-95 duration-150">
                 <div className="text-[11px] font-semibold opacity-70 mb-1 px-1">Kirim Taunt / Emot:</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {TAUNT_OPTIONS.map((t) => (
@@ -397,23 +428,43 @@ export default function Game({ seed, battle, onExit }) {
         </div>
 
         {/* Player Board */}
-        <div className={shake ? 'shake' : ''} style={{ width: 'min(92vw, 500px)' }}>
-          <div className="flex items-end justify-between px-1 mb-2">
-            <div>
-              <div className="text-sm opacity-70">Skor</div>
-              <div className="text-5xl font-bold tabular-nums leading-none">{shown}</div>
+        <div className={shake ? 'shake' : ''} style={{ width: 'min(94vw, 480px, 50dvh)' }}>
+          <div className="flex items-center justify-between gap-2 px-1 mb-1.5 sm:mb-2">
+            <div className="flex items-end gap-2 min-w-0">
+              <div>
+                <div className="text-[11px] sm:text-sm opacity-70 leading-tight">Skor</div>
+                <div className="text-3xl sm:text-5xl font-bold tabular-nums leading-none">{shown}</div>
+              </div>
+              {g.streak >= 2 && <div className="text-xs sm:text-xl font-bold px-2 sm:px-3 py-0.5 sm:py-1 rounded-xl badge shadow-sm whitespace-nowrap">x{g.streak}</div>}
             </div>
-            {g.streak >= 2 && <div className="text-xl font-bold px-3 py-1 rounded-xl badge shadow-sm">Combo x{g.streak}</div>}
+
+            {/* Compact Live Opponent HUD di layar HP/tablet (sebelah skor, langsung kelihatan saat main!) */}
+            {battle && (
+              <div className="lg:hidden flex items-center gap-2 rounded-2xl px-2 py-1.5 bg-[var(--panel)] border border-[var(--border)] shadow-sm shrink-0">
+                <div className="text-right min-w-0 max-w-[92px]">
+                  <div className="text-[10px] font-bold truncate flex items-center justify-end gap-1">
+                    {oppGameOver && <span className="text-[8px] bg-rose-500 text-white px-1 rounded font-black">KO</span>}
+                    <span className="truncate">{battle.oppName}</span>
+                  </div>
+                  <div className="text-base font-extrabold tabular-nums leading-tight">{opp?.score ?? 0}</div>
+                  {opp?.streak >= 2 && <div className="text-[9px] font-bold text-accent leading-none">Combo x{opp.streak}</div>}
+                </div>
+                <div className="w-12 h-12 shrink-0 pointer-events-none">
+                  <Board mini grid={opp?.grid ?? emptyGrid()} />
+                </div>
+              </div>
+            )}
           </div>
 
           <div
-            className="relative"
-            onPointerMove={(e) => setPt({ x: e.clientX, y: e.clientY })}
+            className="relative touch-none"
+            onPointerMove={(e) => { if (e.pointerType !== 'touch') setPt({ x: e.clientX, y: e.clientY }); }}
             onPointerLeave={() => setPt(null)}
             onClick={(e) => {
               if (sel != null && g.hand[sel] && boardRef.current) {
                 const a = anchor(g.hand[sel], e.clientX, e.clientY, 0);
                 if (!place(sel, a.r, a.c)) sfx.nope();
+                setPt(null);
               }
             }}
           >
@@ -422,33 +473,39 @@ export default function Game({ seed, battle, onExit }) {
               {fx.map((q) => <div key={q.id} className="particle" style={{ left: `${q.x}%`, top: `${q.y}%`, background: q.color, '--dx': `${q.dx}px`, '--dy': `${q.dy}px` }} />)}
               {pops.map((q) => (
                 <div key={q.id} className="rise">
-                  {q.text && <div className="text-4xl font-bold text-yellow-300 drop-shadow">{q.text}</div>}
-                  {q.streak >= 2 && <div className="text-2xl font-bold text-yellow-200">Combo x{q.streak}</div>}
-                  <div className="text-2xl font-bold drop-shadow">{q.sub}</div>
+                  {q.text && <div className="text-2xl sm:text-4xl font-bold text-yellow-300 drop-shadow">{q.text}</div>}
+                  {q.streak >= 2 && <div className="text-lg sm:text-2xl font-bold text-yellow-200">Combo x{q.streak}</div>}
+                  <div className="text-lg sm:text-2xl font-bold drop-shadow">{q.sub}</div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Piece Hand */}
-          <div className="flex mt-4 panel">
-            {g.hand.map((s, i) => (
-              <div
-                key={i}
-                className={`flex-1 h-28 flex items-center justify-center rounded-xl m-1 transition ${sel === i ? 'ring-2 ring-[var(--accent)] scale-105' : ''}`}
-                style={{ touchAction: 'none', cursor: s ? 'grab' : 'default' }}
-                onPointerDown={(e) => down(e, i)}
-              >
-                {s && <div style={{ opacity: drag?.moved && drag.i === i ? 0.25 : 1 }}><PieceView s={s} px={22} /></div>}
-              </div>
-            ))}
+          {/* Piece Hand (ukuran sel dinamis agar balok 5x1 / 3x3 tidak kepotong di HP) */}
+          <div className="flex mt-2.5 sm:mt-4 panel">
+            {g.hand.map((s, i) => {
+              const slotW = Math.max(72, boardW / 3 - 14);
+              const piecePx = s
+                ? Math.max(11, Math.min(22, Math.floor(Math.min(slotW / Math.max(s.w, 1), 76 / Math.max(s.h, 1)))))
+                : 18;
+              return (
+                <div
+                  key={i}
+                  className={`flex-1 h-24 sm:h-28 flex items-center justify-center rounded-xl m-0.5 sm:m-1 overflow-hidden transition ${sel === i ? 'ring-2 ring-[var(--accent)] scale-105' : ''}`}
+                  style={{ touchAction: 'none', cursor: s ? 'grab' : 'default' }}
+                  onPointerDown={(e) => down(e, i)}
+                >
+                  {s && <div style={{ opacity: drag?.moved && drag.i === i ? 0.25 : 1 }}><PieceView s={s} px={piecePx} /></div>}
+                </div>
+              );
+            })}
           </div>
-          <p className="text-center text-xs opacity-60 mt-2">Seret balok ke papan, atau klik balok lalu klik papan.</p>
+          <p className="text-center text-[11px] sm:text-xs opacity-60 mt-1.5 sm:mt-2">Seret balok ke papan, atau tap balok lalu tap papan.</p>
         </div>
 
-        {/* Opponent Board (Battle only) */}
+        {/* Opponent Board (Full card di Desktop; di HP sudah ada live mini HUD di atas papan) */}
         {battle && (
-          <div className="card p-3 lg:order-2 w-full max-w-[280px]" style={{ width: 'min(60vw, 260px)' }}>
+          <div className="hidden lg:block card p-3 lg:order-2 w-full max-w-[260px]">
             <div className="flex justify-between items-baseline mb-1">
               <div className="font-bold truncate flex items-center gap-1.5">
                 <span>{battle.oppName}</span>

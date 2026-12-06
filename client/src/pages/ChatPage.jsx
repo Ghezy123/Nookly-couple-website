@@ -108,14 +108,14 @@ export default function ChatPage({ info, pet, onRefreshPet, onOpenPet, onNotifyS
   const partnerChatted = mySlot === 'A' ? pet?.todayActiveB : pet?.todayActiveA;
 
   return (
-    <div className="max-w-2xl mx-auto px-3 pb-24 lg:pb-6 h-[calc(100vh-5rem)] lg:h-[calc(100vh-2rem)] flex flex-col gap-3">
+    <div className="max-w-2xl mx-auto px-2.5 sm:px-3 pt-2 lg:pt-0 pb-1 lg:pb-4 h-[calc(100dvh-8.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-2rem)] flex flex-col gap-2.5 sm:gap-3">
       {/* Header Chat + Streak Status */}
-      <div className="card !py-3 !px-4 flex items-center justify-between gap-2 shrink-0">
-        <div>
-          <h1 className="font-display text-lg font-bold leading-tight">
+      <div className="card !py-2.5 sm:!py-3 !px-3.5 sm:!px-4 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <h1 className="font-display text-base sm:text-lg font-bold leading-tight truncate">
             {info.partner?.name || 'Pasangan'}
           </h1>
-          <div className="text-[11px] opacity-70">
+          <div className="text-[11px] opacity-70 truncate">
             {iChatted && partnerChatted
               ? '🔥 Streak hari ini menyala!'
               : iChatted
@@ -147,12 +147,12 @@ export default function ChatPage({ info, pet, onRefreshPet, onOpenPet, onNotifyS
           return (
             <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
               <div
-                className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
+                className={`max-w-[86%] sm:max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                   mine ? 'badge rounded-br-sm' : 'chip !rounded-2xl !rounded-bl-sm !text-left'
                 }`}
               >
                 {m.msgType === 'image' ? (
-                  <img src={m.body} alt="Foto chat" className="rounded-xl max-h-60 object-contain" />
+                  <img src={m.body} alt="Foto chat" className="rounded-xl max-w-full max-h-56 sm:max-h-60 object-contain" />
                 ) : (
                   <p className="whitespace-pre-wrap break-words">{m.body}</p>
                 )}
@@ -165,8 +165,8 @@ export default function ChatPage({ info, pet, onRefreshPet, onOpenPet, onNotifyS
       </div>
 
       {/* Quick Emojis + Input Bar */}
-      <div className="card !p-2.5 space-y-2 shrink-0">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <div className="card !p-2 sm:!p-2.5 space-y-1.5 sm:space-y-2 shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {QUICK_EMOJIS.map((em) => (
             <button
               key={em}
@@ -197,7 +197,7 @@ export default function ChatPage({ info, pet, onRefreshPet, onOpenPet, onNotifyS
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onPickImage} />
 
           <input
-            className="field !py-2.5 text-sm"
+            className="field !py-2 sm:!py-2.5 text-base sm:text-sm min-w-0"
             placeholder="Tulis pesan…"
             value={text}
             maxLength={2000}

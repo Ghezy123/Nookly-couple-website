@@ -21,10 +21,10 @@ export default function Home({ info, pet, onChangeMood, onOpenPet, go }) {
   const [tips, setTips] = useState(() => { try { return localStorage.getItem('hub-tips-hidden') !== '1'; } catch { return true; } });
   const hideTips = () => { setTips(false); try { localStorage.setItem('hub-tips-hidden', '1'); } catch { /* ignore */ } };
   return (
-    <div className="max-w-2xl mx-auto p-4 pb-8 space-y-4">
+    <div className="max-w-2xl mx-auto p-3 sm:p-4 pb-6 sm:pb-8 space-y-3.5 sm:space-y-4">
       <div>
-        <h2 className="font-display text-3xl font-bold">{greet()}, {info.user.name}!</h2>
-        <p className="opacity-70">Mau ngapain bareng hari ini?</p>
+        <h2 className="font-display text-2xl sm:text-3xl font-bold leading-tight break-words">{greet()}, {info.user.name}!</h2>
+        <p className="text-sm sm:text-base opacity-70">Mau ngapain bareng hari ini?</p>
       </div>
       <InviteCard info={info} />
       {pet && (
@@ -60,12 +60,14 @@ export default function Home({ info, pet, onChangeMood, onOpenPet, go }) {
         </div>
       )}
       <DuoMoodWidget me={info.user} partner={info.partner} onChangeMood={onChangeMood} />
-      <div className="grid sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
         {SHORTCUTS.map(([k, title, cap, Icon], i) => (
-          <motion.button key={k} className="card p-4 text-left" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 * i }} whileHover={{ y: -4 }} whileTap={{ scale: 0.96 }} onClick={() => go(k)}>
-            <span className="inline-flex w-11 h-11 rounded-2xl items-center justify-center text-accent" style={{ background: 'var(--accent-soft)' }}><Icon size={22} /></span>
-            <div className="font-display text-lg font-semibold mt-2">{title}</div>
-            <div className="text-sm opacity-70">{cap}</div>
+          <motion.button key={k} className="card !p-3.5 sm:!p-4 text-left flex sm:block items-center gap-3.5" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 * i }} whileHover={{ y: -4 }} whileTap={{ scale: 0.96 }} onClick={() => go(k)}>
+            <span className="inline-flex w-11 h-11 rounded-2xl items-center justify-center text-accent shrink-0" style={{ background: 'var(--accent-soft)' }}><Icon size={22} /></span>
+            <div className="min-w-0 sm:mt-2">
+              <div className="font-display text-base sm:text-lg font-semibold leading-tight">{title}</div>
+              <div className="text-xs sm:text-sm opacity-70 leading-snug">{cap}</div>
+            </div>
           </motion.button>
         ))}
       </div>

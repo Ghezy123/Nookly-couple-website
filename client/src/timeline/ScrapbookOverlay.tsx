@@ -45,6 +45,7 @@ export function ScrapbookOverlay({
 
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const rectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
+  const lastTapRef = useRef<{ id: string; ts: number } | null>(null);
 
   const gestureRef = useRef<{
     type: 'move' | 'resize' | 'rotate';
@@ -179,6 +180,7 @@ export function ScrapbookOverlay({
       y: (e.clientY - r.top) / scale,
     };
 
+    const hitPad = e.pointerType === 'touch' ? 28 : 16;
     const hit = page.elements
       .slice()
       .reverse()
@@ -190,8 +192,8 @@ export function ScrapbookOverlay({
         const dy = P.y - el.y;
         const lx = dx * cos - dy * sin;
         const ly = dx * sin + dy * cos;
-        const hitW = (el.w + 16) / 2;
-        const hitH = (el.h + 16) / 2;
+        const hitW = (el.w + hitPad) / 2;
+        const hitH = (el.h + hitPad) / 2;
         return Math.abs(lx) <= hitW && Math.abs(ly) <= hitH;
       });
 
@@ -348,9 +350,21 @@ export function ScrapbookOverlay({
     gestureRef.current = null;
     if (!g) return;
     if (g.moved) {
+      lastTapRef.current = null;
       onChange(g.liveEl, true);
-    } else if (engine && page) {
-      engine.endDragLayer(page.id);
+    } else {
+      if (engine && page) {
+        engine.endDragLayer(page.id);
+      }
+      if (g.type === 'move') {
+        const now = Date.now();
+        if (lastTapRef.current && lastTapRef.current.id === g.targetId && now - lastTapRef.current.ts < 340) {
+          lastTapRef.current = null;
+          onOpenProps();
+        } else {
+          lastTapRef.current = { id: g.targetId, ts: now };
+        }
+      }
     }
   };
 
@@ -433,28 +447,35 @@ export function ScrapbookOverlay({
 
           <div
             data-handle="rot"
-            className="absolute -top-7 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-accent border-2 border-white shadow-md cursor-grab active:cursor-grabbing flex items-center justify-center z-10"
+            className="absolute -top-9 sm:-top-7 left-1/2 -translate-x-1/2 w-5 h-5 sm:w-4 sm:h-4 rounded-full bg-accent border-2 border-white shadow-md cursor-grab active:cursor-grabbing flex items-center justify-center z-10 before:content-[''] before:absolute before:-inset-2.5"
             title="Putar (Shift: snap 15°)"
           />
-          <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-accent pointer-events-none" />
+          <div className="absolute -top-4 sm:-top-3 left-1/2 -translate-x-1/2 w-0.5 h-4 sm:h-3 bg-accent pointer-events-none" />
 
           {[
-            { pos: '-top-1.5 -left-1.5', h: [-1, -1], cur: 'nwse-resize' },
-            { pos: '-top-1.5 left-1/2 -translate-x-1/2', h: [0, -1], cur: 'ns-resize' },
-            { pos: '-top-1.5 -right-1.5', h: [1, -1], cur: 'nesw-resize' },
-            { pos: 'top-1/2 -translate-y-1/2 -right-1.5', h: [1, 0], cur: 'ew-resize' },
-            { pos: '-bottom-1.5 -right-1.5', h: [1, 1], cur: 'nwse-resize' },
-            { pos: '-bottom-1.5 left-1/2 -translate-x-1/2', h: [0, 1], cur: 'ns-resize' },
-            { pos: '-bottom-1.5 -left-1.5', h: [-1, 1], cur: 'nesw-resize' },
-            { pos: 'top-1/2 -translate-y-1/2 -left-1.5', h: [-1, 0], cur: 'ew-resize' },
-          ].map((item, idx) => (
-            <div
-              key={idx}
-              data-handle={item.h.join(',')}
-              className={`absolute ${item.pos} w-3 h-3 bg-white border-2 border-accent rounded-sm shadow-sm z-10`}
-              style={{ cursor: item.cur }}
-            />
-          ))}
+            { pos: '-top-2 -left-2 sm:-top-1.5 sm:-left-1.5', h: [-1, -1], cur: 'nwse-resize', edge: false },
+            { pos: '-top-2 sm:-top-1.5 left-1/2 -translate-x-1/2', h: [0, -1], cur: 'ns-resize', edge: true },
+            { pos: '-top-2 -right-2 sm:-top-1.5 sm:-right-1.5', h: [1, -1], cur: 'nesw-resize', edge: false },
+            { pos: 'top-1/2 -translate-y-1/2 -right-2 sm:-right-1.5', h: [1, 0], cur: 'ew-resize', edge: true },
+            { pos: '-bottom-2 -right-2 sm:-bottom-1.5 sm:-right-1.5', h: [1, 1], cur: 'nwse-resize', edge: false },
+            { pos: '-bottom-2 sm:-bottom-1.5 left-1/2 -translate-x-1/2', h: [0, 1], cur: 'ns-resize', edge: true },
+            { pos: '-bottom-2 -left-2 sm:-bottom-1.5 sm:-left-1.5', h: [-1, 1], cur: 'nesw-resize', edge: false },
+            { pos: 'top-1/2 -translate-y-1/2 -left-2 sm:-left-1.5', h: [-1, 0], cur: 'ew-resize', edge: true },
+          ]
+            .filter((item) => {
+              if (!item.edge) return true;
+              const bw = selectedEl.w * scale;
+              const bh = selectedEl.h * scale;
+              return item.h[0] === 0 ? bw >= 54 : bh >= 54;
+            })
+            .map((item, idx) => (
+              <div
+                key={idx}
+                data-handle={item.h.join(',')}
+                className={`absolute ${item.pos} w-4 h-4 sm:w-3 sm:h-3 bg-white border-2 border-accent rounded-full sm:rounded-sm shadow-sm z-10 before:content-[''] before:absolute before:-inset-2.5`}
+                style={{ cursor: item.cur }}
+              />
+            ))}
         </div>
       )}
     </div>

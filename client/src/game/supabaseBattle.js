@@ -7,7 +7,25 @@ export function createSupabaseSocket(supabase) {
   let currentChannel = null;
   let currentRoom = null;
   let matchTimer = null;
+  let joinRetryTimer = null;
   let connected = true;
+
+  const cloneRoom = (r) =>
+    r
+      ? {
+          ...r,
+          players: Array.isArray(r.players) ? r.players.map((p) => ({ ...p })) : [],
+          scores: r.scores ? { ...r.scores } : {},
+          gameOver: r.gameOver ? { ...r.gameOver } : {},
+        }
+      : null;
+
+  const clearJoinRetry = () => {
+    if (joinRetryTimer) {
+      clearInterval(joinRetryTimer);
+      joinRetryTimer = null;
+    }
+  };
 
   const trigger = (event, data) => {
     const handlers = listeners.get(event) || [];
@@ -139,22 +157,34 @@ export function createSupabaseSocket(supabase) {
         currentRoom = room;
 
         if (currentChannel) supabase.removeChannel(currentChannel);
+        clearJoinRetry();
+        let settled = false;
+        const done = (res) => {
+          if (settled) return;
+          settled = true;
+          cb?.(res);
+        };
         currentChannel = supabase.channel(`battle-${code}`, {
           config: { broadcast: { self: false } },
         });
 
         currentChannel
           .on('broadcast', { event: 'join_request' }, ({ payload: p }) => {
-            if (currentRoom.players.length < 2 && !currentRoom.inMatch) {
+            if (!currentRoom || !p?.id) return;
+            const exists = currentRoom.players.some((pl) => pl.id === p.id);
+            if (!exists && currentRoom.players.length < 2 && !currentRoom.inMatch) {
               currentRoom.players.push({ id: p.id, name: p.name });
               currentRoom.scores[p.id] = 0;
               currentRoom.gameOver[p.id] = false;
+            }
+            if (exists || currentRoom.players.some((pl) => pl.id === p.id)) {
+              const snap = cloneRoom(currentRoom);
               currentChannel.send({
                 type: 'broadcast',
                 event: 'room_update',
-                payload: currentRoom,
+                payload: snap,
               });
-              trigger('room_update', currentRoom);
+              trigger('room_update', snap);
             }
           })
           .on('broadcast', { event: 'state' }, ({ payload: p }) => {
@@ -203,13 +233,15 @@ export function createSupabaseSocket(supabase) {
               if (currentRoom.inMatch) {
                 endMatchAsHost(myId, 'Lawan keluar dari room');
               }
-              trigger('room_update', currentRoom);
+              trigger('room_update', cloneRoom(currentRoom));
             }
           })
           .subscribe((status) => {
             if (status === 'SUBSCRIBED') {
-              cb?.({ ok: true, code });
-              trigger('room_update', currentRoom);
+              done({ ok: true, code });
+              trigger('room_update', cloneRoom(currentRoom));
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              done({ ok: false, error: 'Gagal terhubung ke server. Coba lagi.' });
             }
           });
       }
@@ -220,14 +252,23 @@ export function createSupabaseSocket(supabase) {
         if (!code) return cb?.({ ok: false, error: 'Kode room wajib diisi' });
 
         if (currentChannel) supabase.removeChannel(currentChannel);
+        clearJoinRetry();
+        currentRoom = null;
+        let settled = false;
+        const done = (res) => {
+          if (settled) return;
+          settled = true;
+          cb?.(res);
+        };
         currentChannel = supabase.channel(`battle-${code}`, {
           config: { broadcast: { self: false } },
         });
 
         currentChannel
           .on('broadcast', { event: 'room_update' }, ({ payload: r }) => {
-            currentRoom = r;
-            trigger('room_update', r);
+            clearJoinRetry();
+            currentRoom = cloneRoom(r);
+            trigger('room_update', cloneRoom(currentRoom));
           })
           .on('broadcast', { event: 'match_start' }, ({ payload: m }) => {
             if (currentRoom) currentRoom.inMatch = true;
@@ -250,12 +291,27 @@ export function createSupabaseSocket(supabase) {
           .on('broadcast', { event: 'taunt' }, ({ payload: p }) => trigger('taunt', p))
           .subscribe((status) => {
             if (status === 'SUBSCRIBED') {
-              currentChannel.send({
-                type: 'broadcast',
-                event: 'join_request',
-                payload: { id: myId, name: payload.name },
-              });
-              cb?.({ ok: true, code });
+              const sendReq = () =>
+                currentChannel?.send({
+                  type: 'broadcast',
+                  event: 'join_request',
+                  payload: { id: myId, name: payload.name },
+                });
+              sendReq();
+              let tries = 0;
+              clearJoinRetry();
+              joinRetryTimer = setInterval(() => {
+                tries += 1;
+                if (currentRoom || tries >= 4) {
+                  clearJoinRetry();
+                  return;
+                }
+                sendReq();
+              }, 1200);
+              done({ ok: true, code });
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              clearJoinRetry();
+              done({ ok: false, error: 'Gagal bergabung ke room. Cek koneksi & coba lagi.' });
             }
           });
       }
@@ -266,12 +322,13 @@ export function createSupabaseSocket(supabase) {
           if (payload.mode) currentRoom.mode = payload.mode;
           if (typeof payload.duration === 'number') currentRoom.duration = payload.duration;
           if (typeof payload.garbage === 'boolean') currentRoom.garbage = payload.garbage;
+          const snap = cloneRoom(currentRoom);
           currentChannel?.send({
             type: 'broadcast',
             event: 'room_update',
-            payload: currentRoom,
+            payload: snap,
           });
-          trigger('room_update', currentRoom);
+          trigger('room_update', snap);
         }
       }
 
@@ -393,6 +450,7 @@ export function createSupabaseSocket(supabase) {
 
       // 6. LEAVE ROOM
       else if (event === 'leave_room') {
+        clearJoinRetry();
         if (matchTimer) {
           clearTimeout(matchTimer);
           matchTimer = null;

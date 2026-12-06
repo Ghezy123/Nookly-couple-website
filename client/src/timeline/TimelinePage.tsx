@@ -58,11 +58,11 @@ export default function TimelinePage({ service = defaultService, users: usersPro
   return (
     <div>
       <div>
-        <div className="max-w-5xl mx-auto px-4 py-6 space-y-5">
-          <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-2.5 sm:px-4 py-3 sm:py-6 space-y-4 sm:space-y-5">
+          <header className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div>
-              <h1 className="font-display text-3xl font-bold">Kenangan Kita</h1>
-              <p className="opacity-70">{list.length} momen · {list.reduce((n, m) => n + m.images.length, 0)} foto</p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight">Kenangan Kita</h1>
+              <p className="text-xs sm:text-base opacity-70">{list.length} momen · {list.reduce((n, m) => n + m.images.length, 0)} foto</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {!currentUser && (
@@ -80,27 +80,27 @@ export default function TimelinePage({ service = defaultService, users: usersPro
           </header>
 
           {/* Dual-Mode Selector: Linimasa vs Buku Kenangan 3D */}
-          <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
-            <div className="flex rounded-2xl p-1 bg-chip" role="tablist">
+          <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5 sm:pt-1">
+            <div className="flex w-full sm:w-auto rounded-2xl p-1 bg-chip" role="tablist">
               <button
                 onClick={() => setViewMode('timeline')}
-                className={`relative rounded-xl px-4 py-2 text-sm font-bold flex items-center gap-2 transition ${
+                className={`relative flex-1 sm:flex-none justify-center rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 transition ${
                   viewMode === 'timeline' ? 'bg-[var(--surface)] text-accent shadow-sm' : 'opacity-70 hover:opacity-100'
                 }`}
               >
-                <Clock size={16} /> Linimasa
+                <Clock size={15} /> Linimasa
               </button>
               <button
                 onClick={() => setViewMode('scrapbook')}
-                className={`relative rounded-xl px-4 py-2 text-sm font-bold flex items-center gap-2 transition ${
+                className={`relative flex-1 sm:flex-none justify-center rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 transition ${
                   viewMode === 'scrapbook' ? 'bg-[var(--surface)] text-accent shadow-sm' : 'opacity-70 hover:opacity-100'
                 }`}
               >
-                <BookOpen size={16} /> Buku Kenangan 3D
+                <BookOpen size={15} /> Buku Kenangan 3D
               </button>
             </div>
             {viewMode === 'scrapbook' && (
-              <p className="text-xs opacity-60">💡 Klik sampul atau seret untuk memiringkan buku 3D</p>
+              <p className="text-[11px] sm:text-xs opacity-60">💡 Tap sampul atau geser untuk memiringkan buku 3D</p>
             )}
           </div>
 
@@ -116,31 +116,31 @@ export default function TimelinePage({ service = defaultService, users: usersPro
             />
           ) : (
             <>
-              <section className="card p-4 space-y-3" aria-label="Filter dan urutan">
+              <section className="card !p-3 sm:!p-4 space-y-2.5 sm:space-y-3" aria-label="Filter dan urutan">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button className="btn-soft" onClick={() => setNewestFirst(!newestFirst)}>
-                    {newestFirst ? <ArrowDownWideNarrow size={16} /> : <ArrowUpNarrowWide size={16} />}{newestFirst ? 'Terbaru ke terlama' : 'Terlama ke terbaru'}</button>
-                  <div className="flex gap-1.5 ml-auto" role="group" aria-label="Filter visibilitas">
-                    {([['all', 'Semua'], ['shared', 'Dibagikan'], ['private', 'Private']] as const).map(([k, l]) => <button key={k} className={`chip ${vis === k ? 'chip-on' : ''}`} onClick={() => setVis(k)}>{l}</button>)}
+                  <button className="btn-soft text-xs sm:text-sm" onClick={() => setNewestFirst(!newestFirst)}>
+                    {newestFirst ? <ArrowDownWideNarrow size={15} /> : <ArrowUpNarrowWide size={15} />}{newestFirst ? 'Terbaru' : 'Terlama'}</button>
+                  <div className="flex flex-wrap gap-1.5 sm:ml-auto" role="group" aria-label="Filter visibilitas">
+                    {([['all', 'Semua'], ['shared', 'Dibagikan'], ['private', 'Private']] as const).map(([k, l]) => <button key={k} className={`chip !text-xs sm:!text-sm ${vis === k ? 'chip-on' : ''}`} onClick={() => setVis(k)}>{l}</button>)}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Filter kategori">
-                  {CATEGORIES.map((c) => <button key={c.id} className={`chip ${cats.includes(c.id) ? 'chip-on' : ''}`} aria-pressed={cats.includes(c.id)} onClick={() => toggleCat(c.id)}><c.icon size={14} />{c.label}</button>)}
-                  {cats.length > 0 && <button className="chip" onClick={() => setCats([])}>Reset</button>}
+                <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter kategori">
+                  {CATEGORIES.map((c) => <button key={c.id} className={`chip shrink-0 !text-xs sm:!text-sm ${cats.includes(c.id) ? 'chip-on' : ''}`} aria-pressed={cats.includes(c.id)} onClick={() => toggleCat(c.id)}><c.icon size={13} />{c.label}</button>)}
+                  {cats.length > 0 && <button className="chip shrink-0 !text-xs sm:!text-sm" onClick={() => setCats([])}>Reset</button>}
                 </div>
               </section>
 
               {loading ? <p className="text-center opacity-60 py-12">Memuat kenangan…</p> : list.length === 0 ? (
                 <div className="text-center py-16 opacity-70"><div className="font-display text-xl font-semibold mb-1">Belum ada momen di sini</div>Coba ubah filter, atau tambahkan kenangan pertama kalian.</div>
               ) : (
-                <div className="relative">
-                  <div className="absolute top-0 bottom-0 left-4 md:left-1/2 w-[3px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#ffb199] via-[#ff6f91] to-[#cdbcff] opacity-70" aria-hidden />
-                  <ol className="relative space-y-6">
+                <div className="relative overflow-x-clip">
+                  <div className="absolute top-0 bottom-0 left-3 sm:left-4 md:left-1/2 w-[3px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#ffb199] via-[#ff6f91] to-[#cdbcff] opacity-70" aria-hidden />
+                  <ol className="relative space-y-5 sm:space-y-6">
                     <AnimatePresence initial={false}>
                       {list.map((m, i) => (
                         <Fragment key={m.id}>
                           {(i === 0 || monthLabel(list[i - 1].eventDate) !== monthLabel(m.eventDate)) && (
-                            <li className="relative pl-12 md:pl-0 md:text-center pt-2" aria-label={monthLabel(m.eventDate)}>
+                            <li className="relative pl-8 sm:pl-12 md:pl-0 md:text-center pt-2" aria-label={monthLabel(m.eventDate)}>
                               <span className="inline-block rounded-full px-4 py-1 text-sm font-extrabold bg-[var(--surface)] border border-[var(--border)] shadow capitalize md:relative md:z-10">{monthLabel(m.eventDate)}</span>
                             </li>)}
                           <TimelineCard memory={m} me={me} users={users} side={i % 2 === 0 ? 'left' : 'right'}

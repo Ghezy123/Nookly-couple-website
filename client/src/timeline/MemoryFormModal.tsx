@@ -55,10 +55,10 @@ export default function MemoryFormModal({ initial, onClose, onSubmit }: Props) {
   };
 
   return (
-    <motion.div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
-      <motion.div role="dialog" aria-modal="true" aria-label={initial ? 'Edit momen' : 'Tambah momen'} onMouseDown={(e) => e.stopPropagation()}
+    <motion.div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+      <motion.div role="dialog" aria-modal="true" aria-label={initial ? 'Edit momen' : 'Tambah momen'} onClick={(e) => e.stopPropagation()}
         initial={{ y: 60, opacity: 0, scale: 0.98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 280, damping: 28 }}
-        className="card !bg-[var(--surface)] w-full sm:max-w-xl max-h-[92vh] overflow-y-auto p-5 space-y-4 rounded-b-none sm:rounded-b-3xl">
+        className="card !bg-[var(--surface)] w-full sm:max-w-xl max-h-[92dvh] overflow-y-auto p-4 sm:p-5 safe-pb sm:pb-5 space-y-4 rounded-t-3xl rounded-b-none sm:rounded-3xl">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl font-bold">{initial ? 'Edit momen' : 'Momen baru'}</h2>
           <button className="btn-soft !p-2" aria-label="Tutup" onClick={onClose}><X size={18} /></button>

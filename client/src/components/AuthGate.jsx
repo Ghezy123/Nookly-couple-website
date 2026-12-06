@@ -50,7 +50,7 @@ export default function AuthGate({ actions, error, loading }) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] flex items-center justify-center p-3 sm:p-4 safe-pt safe-pb">
       <motion.form
         onSubmit={go}
         initial={{ opacity: 0, y: 20 }}

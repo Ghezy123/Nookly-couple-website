@@ -51,10 +51,11 @@ export default function App() {
   useEffect(() => {
     const bg = theme.vars?.['--bg'];
     if (bg) {
+      const attach = window.innerWidth >= 1024 ? 'fixed' : 'scroll';
       document.documentElement.style.background = bg;
-      document.documentElement.style.backgroundAttachment = 'fixed';
+      document.documentElement.style.backgroundAttachment = attach;
       document.body.style.background = bg;
-      document.body.style.backgroundAttachment = 'fixed';
+      document.body.style.backgroundAttachment = attach;
     }
   }, [theme]);
   const ready = info && status !== 'anon';
@@ -74,14 +75,14 @@ export default function App() {
         {!ready ? <AuthGate actions={actions} error={error} loading={status === 'loading'} /> : (
           <>
             <Sidebar tab={tab} onTab={handleTab} info={info} dark={theme.dark} onDark={toggleDark} onSettings={() => setShowSettings(true)} unreadTabs={unreadTabs} />
-            <div className="lg:pl-64 pt-16 lg:pt-4"><main>
+            <div className="lg:pl-64 pt-[calc(3.5rem+env(safe-area-inset-top))] lg:pt-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-4"><main>
               {page('home', <Home info={info} pet={pet} onChangeMood={actions.setMood} onOpenPet={() => setShowPetModal(true)} go={handleTab} />)}
               {page('chat', <ChatPage info={info} pet={pet} onRefreshPet={actions.refreshPet} onOpenPet={() => setShowPetModal(true)} onNotifySent={actions.notifyChatSent} />)}
               {page('stories', <StoriesPage info={info} stories={stories} actions={actions} />)}
               {page('memories', (
-                <div className="pb-8"><TimelinePage service={wrappedTimelineService} currentUser={info.user.slot} roomCode={info.inviteCode} active={tab === 'memories'} pollMs={tab === 'memories' && !nobarActive ? 20000 : 0}
+                <div className="pb-4 lg:pb-8"><TimelinePage service={wrappedTimelineService} currentUser={info.user.slot} roomCode={info.inviteCode} active={tab === 'memories'} pollMs={tab === 'memories' && !nobarActive ? 20000 : 0}
                   users={{ A: { name: slots.A?.name ?? 'Pasangan', color: 'var(--accent)' }, B: { name: slots.B?.name ?? 'Pasangan', color: 'var(--accent2)' } }} /></div>))}
-              {page('game', <div className="px-2"><BattleHub name={info.user.name} /></div>)}
+              {page('game', <div className="px-1 sm:px-2"><BattleHub name={info.user.name} /></div>)}
               {page('nobar', <NobarPage info={info} onActiveChange={setNobarActive} />)}
             </main></div>
           </>)}
@@ -134,7 +135,7 @@ export default function App() {
         )}
         {error && ready && (
           <motion.div key="err" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="alert" onClick={() => setError('')}
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[80] rounded-2xl px-4 py-2 bg-accent text-white font-bold shadow-lg">{error}</motion.div>)}
+            className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[80] max-w-[90vw] text-center text-sm rounded-2xl px-4 py-2 bg-accent text-white font-bold shadow-lg">{error}</motion.div>)}
       </AnimatePresence>
     </div>
   );

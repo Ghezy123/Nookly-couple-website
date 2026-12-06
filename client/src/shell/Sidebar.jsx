@@ -1,6 +1,5 @@
-import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Menu, Moon, Settings, Sun, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Moon, Settings, Sun } from 'lucide-react';
 import MoodMini from './MoodMini.jsx';
 import { TABS } from './TabBar.jsx';
 
@@ -46,28 +45,105 @@ function Panel({ tab, onTab, info, dark, onDark, onSettings, unreadTabs, after }
   );
 }
 
-// Desktop: sidebar tetap di kiri. HP/tablet: top bar + drawer geser.
+// Desktop: sidebar tetap di kiri. HP/tablet: top bar ringkas + bottom navigation bar satu jempol.
 export default function Sidebar(props) {
-  const [open, setOpen] = useState(false);
+  const { tab, onTab, info, dark, onDark, onSettings, unreadTabs = {} } = props;
   return (
     <>
-      <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 z-30 card !rounded-none !rounded-r-3xl"><Panel {...props} /></aside>
-      <header className="lg:hidden fixed top-0 inset-x-0 h-14 z-30 card !rounded-none !rounded-b-2xl flex items-center justify-between px-3">
-        <button className="btn-soft !p-2" aria-label="Buka menu" onClick={() => setOpen(true)}><Menu size={20} /></button>
-        <span className="font-display text-lg font-bold">Nookly</span>
-        <MoodMini me={props.info.user} partner={props.info.partner} onClick={() => props.onTab('home')} />
+      <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 z-30 card !rounded-none !rounded-r-3xl">
+        <Panel {...props} />
+      </aside>
+
+      {/* Mobile & Tablet Top Bar */}
+      <header
+        className="lg:hidden fixed top-0 inset-x-0 z-30 border-b border-[var(--border)] backdrop-blur-md safe-pt"
+        style={{ background: 'color-mix(in srgb, var(--surface) 88%, transparent)' }}
+      >
+        <div className="h-14 flex items-center justify-between gap-2 px-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <MoodMini me={info.user} partner={info.partner} onClick={() => onTab('home')} />
+            <button
+              type="button"
+              onClick={() => onTab('home')}
+              className="min-w-0 text-left"
+              aria-label="Ke Beranda"
+            >
+              <div className="font-display text-lg font-extrabold leading-tight">Nookly</div>
+              <div className="text-[11px] opacity-65 truncate leading-tight">
+                {info.user.name}{info.partner ? ` & ${info.partner.name}` : ''}
+              </div>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              className="btn-soft !p-2 !rounded-xl"
+              onClick={onDark}
+              aria-label={dark ? 'Mode Terang' : 'Mode Gelap'}
+              title={dark ? 'Mode Terang' : 'Mode Gelap'}
+            >
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button
+              type="button"
+              className="btn-soft !p-2 !rounded-xl"
+              onClick={onSettings}
+              aria-label="Pengaturan"
+              title="Pengaturan"
+            >
+              <Settings size={18} />
+            </button>
+          </div>
+        </div>
       </header>
-      <AnimatePresence>
-        {open && (
-          <>
-            <motion.div key="bd" className="lg:hidden fixed inset-0 z-40 bg-black/45" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} />
-            <motion.aside key="dr" className="lg:hidden fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50 card !rounded-none !rounded-r-3xl" style={{ background: 'var(--surface)' }}
-              initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 380, damping: 36 }}>
-              <button className="btn-soft !p-2 absolute top-3 right-3" aria-label="Tutup menu" onClick={() => setOpen(false)}><X size={18} /></button>
-              <Panel {...props} after={() => setOpen(false)} />
-            </motion.aside>
-          </>)}
-      </AnimatePresence>
+
+      {/* Mobile & Tablet Bottom Tab Bar */}
+      <nav
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] backdrop-blur-md safe-pb shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+        style={{ background: 'color-mix(in srgb, var(--surface) 92%, transparent)' }}
+        aria-label="Menu utama"
+      >
+        <div className="grid grid-cols-6 gap-0.5 px-1.5 pt-1.5 pb-1 max-w-xl mx-auto">
+          {TABS.map(([k, label, Icon]) => {
+            const on = tab === k;
+            const hasUnread = Boolean(unreadTabs[k]) && !on;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => onTab(k)}
+                aria-current={on ? 'page' : undefined}
+                className="relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-2xl transition active:scale-95 min-w-0"
+              >
+                {on && (
+                  <motion.span
+                    layoutId="mobile-tab-pill"
+                    className="absolute inset-0 rounded-2xl bg-accent shadow-sm"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
+                <span className="relative flex items-center justify-center" style={{ color: on ? '#fff' : undefined }}>
+                  <Icon size={19} strokeWidth={on ? 2.4 : 2} />
+                  {hasUnread && (
+                    <span
+                      className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-rose-400 animate-pulse ring-2 ring-[var(--surface)]"
+                      title="Ada pembaruan baru"
+                    />
+                  )}
+                </span>
+                <span
+                  className={`relative text-[10px] leading-none truncate max-w-full ${
+                    on ? 'font-extrabold text-white' : 'font-semibold opacity-75'
+                  }`}
+                >
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </>
   );
 }

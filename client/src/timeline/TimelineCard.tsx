@@ -16,18 +16,18 @@ export default function TimelineCard({ memory: m, me, users, side, onEdit, onDel
   const thumbs = m.images.slice(0, 3); const extra = m.images.length - 3;
 
   return (
-    <li className={`relative pl-12 md:pl-0 md:w-1/2 ${side === 'left' ? 'md:pr-10' : 'md:ml-auto md:pl-10'}`}>
-      <span className={`absolute top-6 left-[9px] md:left-auto ${side === 'left' ? 'md:-right-[7px]' : 'md:-left-[7px]'} w-[15px] h-[15px] rounded-full border-[3px] border-[var(--bg-solid)]`} style={{ background: author.color }} aria-hidden />
-      <motion.article layout initial={{ opacity: 0, y: 24, x: side === 'left' ? -16 : 16 }} whileInView={{ opacity: 1, y: 0, x: 0 }} viewport={{ once: true, margin: '-40px' }}
+    <li className={`relative pl-8 sm:pl-12 md:pl-0 md:w-1/2 ${side === 'left' ? 'md:pr-10' : 'md:ml-auto md:pl-10'}`}>
+      <span className={`absolute top-6 left-3 sm:left-4 -translate-x-1/2 md:translate-x-0 md:left-auto ${side === 'left' ? 'md:-right-[7px]' : 'md:-left-[7px]'} w-[15px] h-[15px] rounded-full border-[3px] border-[var(--bg-solid)]`} style={{ background: author.color }} aria-hidden />
+      <motion.article layout initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
         exit={{ opacity: 0, scale: 0.94 }} transition={{ type: 'spring', stiffness: 220, damping: 24 }} whileHover={{ y: -3 }}
-        className={`card p-4 ${m.visibility === 'private' ? 'card-private' : ''}`}>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        className={`card !p-3.5 sm:!p-4 ${m.visibility === 'private' ? 'card-private' : ''}`}>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs sm:text-sm">
           <span className="font-bold">{formatDate(m.eventDate)}</span>
           <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ background: cat.color }}><Icon size={12} />{cat.label}</span>
           <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold text-white ml-auto" style={{ background: shared ? 'var(--accent)' : 'var(--accent2)' }}>
             {shared ? <Users size={12} /> : <Lock size={12} />}{shared ? 'Dibagikan' : 'Private'}</span>
         </div>
-        <h3 className="font-display text-xl font-semibold mt-2 break-words">{m.title}</h3>
+        <h3 className="font-display text-lg sm:text-xl font-semibold mt-2 break-words">{m.title}</h3>
         {m.description && <p className="mt-1 opacity-85 whitespace-pre-wrap break-words leading-relaxed">{m.description}</p>}
 
         {m.images.length === 1 && (

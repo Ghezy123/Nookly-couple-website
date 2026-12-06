@@ -15,7 +15,7 @@ function Bridge({ rel, reduce }) {
   const pill = kind === 'support' ? PILL[gesture] : PILL[kind];
   const fromLeft = giver === 'me';
   return (
-    <div className="relative flex-1 h-24 min-w-[70px] self-center">
+    <div className="relative flex-1 h-20 sm:h-24 min-w-[44px] sm:min-w-[70px] self-center">
       <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible"
         style={glow ? { filter: 'drop-shadow(0 0 6px rgba(255,120,120,.75))' } : undefined} aria-hidden>
         <defs><linearGradient id="bridgeGrad" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stopColor="#ffb199" /><stop offset=".5" stopColor="#ff6f91" /><stop offset="1" stopColor="#cdbcff" /></linearGradient></defs>
@@ -74,29 +74,29 @@ export default function DuoMoodWidget({ me, partner, onChangeMood }) {
   else if (partner && !pm) caption = `${pName} belum mengisi mood.`;
 
   const Side = ({ who, name, mood, tone, dim }) => (
-    <motion.div className="flex flex-col items-center w-[30%] max-w-[150px] min-w-[84px]" {...lean(who, rel, reduce)} style={{ opacity: dim ? 0.5 : 1 }}>
+    <motion.div className="flex flex-col items-center w-[33%] sm:w-[30%] max-w-[150px] min-w-[74px] sm:min-w-[84px]" {...lean(who, rel, reduce)} style={{ opacity: dim ? 0.5 : 1 }}>
       <AnimatedMoodAvatar mood={mood || 'chill'} tone={tone} size="100%" still={!partner && who === 'partner'} />
-      <div className="mt-1 text-center">
-        <div className="font-display font-semibold truncate max-w-[110px]">{name}</div>
-        <div className="text-xs font-bold rounded-full px-2 py-0.5 inline-block" style={{ background: mood ? `${MOODS[mood].color}33` : 'rgba(0,0,0,.06)' }}>{mood ? MOODS[mood].label : 'belum diisi'}</div>
+      <div className="mt-1 text-center max-w-full">
+        <div className="font-display text-sm sm:text-base font-semibold truncate max-w-[96px] sm:max-w-[110px]">{name}</div>
+        <div className="text-[11px] sm:text-xs font-bold rounded-full px-2 py-0.5 inline-block" style={{ background: mood ? `${MOODS[mood].color}33` : 'rgba(0,0,0,.06)' }}>{mood ? MOODS[mood].label : 'belum diisi'}</div>
       </div>
     </motion.div>
   );
 
   return (
-    <section className="card overflow-visible" aria-label="Mood kalian berdua">
-      <div className="flex items-end justify-between gap-1 pt-4 px-2">
+    <section className="card overflow-x-clip" aria-label="Mood kalian berdua">
+      <div className="flex items-end justify-between gap-1 pt-3 sm:pt-4 px-0.5 sm:px-2">
         <Side who="me" name="Kamu" mood={mm} tone="peach" dim={!mm} />
         <Bridge rel={rel} reduce={reduce} />
         <Side who="partner" name={pName} mood={pm} tone="lilac" dim={!pm} />
       </div>
-      <AnimatePresence mode="wait"><motion.p key={caption} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="text-center mt-3 font-semibold px-4">{caption}</motion.p></AnimatePresence>
-      <div className="mt-3 pb-4 text-center">
-        <button className="btn-soft" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Tutup' : 'Ganti mood-ku'}</button>
+      <AnimatePresence mode="wait"><motion.p key={caption} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="text-center text-sm sm:text-base mt-3 font-semibold px-2 sm:px-4">{caption}</motion.p></AnimatePresence>
+      <div className="mt-3 pb-2 sm:pb-4 text-center">
+        <button className="btn-soft text-sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Tutup' : 'Ganti mood-ku'}</button>
       </div>
       <AnimatePresence initial={false}>
         {open && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-          <div className="px-4 pb-5 flex justify-center"><MoodPicker value={mm} onChange={(m) => m && onChangeMood(m)} size={52} /></div>
+          <div className="px-1 sm:px-4 pb-3 sm:pb-5 flex justify-center"><MoodPicker value={mm} onChange={(m) => m && onChangeMood(m)} size={46} /></div>
         </motion.div>}
       </AnimatePresence>
     </section>

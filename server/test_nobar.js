@@ -8,6 +8,11 @@ import {
   mungeSdpBitrate,
   orderVideoCodecs,
 } from '../client/src/nobar/webrtcUtils.js';
+import {
+  estimateRemoteTime,
+  parseNobarLink,
+  shouldSeekDrift,
+} from '../client/src/nobar/linkParser.js';
 
 function createMockIo() {
   const connectionHandlers = [];
@@ -246,4 +251,70 @@ test('Nobar Case 7: getTargetBitrates boosts headroom for 60fps & applySenderTun
   assert.equal(finalParams.encodings[0].maxBitrate, 5_800_000);
   assert.equal(finalParams.encodings[0].maxFramerate, 60);
   assert.equal(finalParams.encodings[0].scaleResolutionDownBy, 1);
+});
+
+test('Nobar Case 8: parseNobarLink supports official platforms and blocks unsafe/DRM/unofficial URLs', () => {
+  const yt = parseNobarLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s');
+  assert.equal(yt.ok, true);
+  assert.equal(yt.provider, 'youtube');
+  assert.equal(yt.id, 'dQw4w9WgXcQ');
+  assert.equal(yt.startAt, 90);
+  assert.equal(yt.syncMode, 'full');
+
+  const ytShort = parseNobarLink('youtu.be/dQw4w9WgXcQ?t=45');
+  assert.equal(ytShort.ok, true);
+  assert.equal(ytShort.id, 'dQw4w9WgXcQ');
+  assert.equal(ytShort.startAt, 45);
+
+  const shorts = parseNobarLink('https://youtube.com/shorts/dQw4w9WgXcQ');
+  assert.equal(shorts.ok, true);
+  assert.equal(shorts.isVertical, true);
+
+  const vimeo = parseNobarLink('https://vimeo.com/76979871');
+  assert.equal(vimeo.ok, true);
+  assert.equal(vimeo.provider, 'vimeo');
+  assert.equal(vimeo.syncMode, 'full');
+
+  const mp4 = parseNobarLink('https://example.com/movies/our%20trip.mp4');
+  assert.equal(mp4.ok, true);
+  assert.equal(mp4.provider, 'direct');
+  assert.equal(mp4.syncMode, 'full');
+
+  const tt = parseNobarLink('https://www.tiktok.com/@user/video/7234567890123456789');
+  assert.equal(tt.ok, true);
+  assert.equal(tt.provider, 'tiktok');
+  assert.equal(tt.syncMode, 'embed');
+  assert.equal(tt.isVertical, true);
+
+  const ttShort = parseNobarLink('https://vt.tiktok.com/ZSNabcdef/');
+  assert.equal(ttShort.ok, false);
+
+  const gdrive = parseNobarLink('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWx/view');
+  assert.equal(gdrive.ok, true);
+  assert.equal(gdrive.provider, 'gdrive');
+
+  const dm = parseNobarLink('https://www.dailymotion.com/video/x8abcde');
+  assert.equal(dm.ok, true);
+  assert.equal(dm.provider, 'dailymotion');
+
+  // Tolak DRM, situs tidak resmi, & XSS
+  assert.equal(parseNobarLink('https://www.netflix.com/watch/12345').ok, false);
+  assert.equal(parseNobarLink('https://tv1.idlixplus.net/movie/test').ok, false);
+  assert.equal(parseNobarLink('javascript:alert(1)').ok, false);
+  assert.equal(parseNobarLink('data:text/html,<script>alert(1)</script>').ok, false);
+});
+
+test('Nobar Case 9: estimateRemoteTime clamps clock skew and shouldSeekDrift prevents micro-stutter', () => {
+  const now = 100_000;
+  // Normal 400ms latency saat playing
+  assert.equal(estimateRemoteTime(10, true, now - 400, 1, now), 10.4);
+  // Jam HP pasangan meleset 60 detik -> dibatasi max 1.5s agar tidak loncat jauh
+  assert.equal(estimateRemoteTime(10, true, now - 60_000, 1, now), 11.5);
+  // Jam HP pasangan lebih cepat -> tidak mundur
+  assert.equal(estimateRemoteTime(10, true, now + 30_000, 1, now), 10);
+  // Saat pause -> tidak ditambah lag
+  assert.equal(estimateRemoteTime(10, false, now - 500, 1, now), 10);
+
+  assert.equal(shouldSeekDrift(10.0, 11.2, 1.8), false);
+  assert.equal(shouldSeekDrift(10.0, 12.1, 1.8), true);
 });

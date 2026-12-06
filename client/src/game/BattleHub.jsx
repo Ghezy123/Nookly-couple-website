@@ -19,6 +19,8 @@ export default function BattleHub({ name: initialName = '' }) {
   const [err, setErr] = useState('');
   const [match, setMatch] = useState(null);
   const [online, setOnline] = useState(socket.connected);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [soloSeed, setSoloSeed] = useState(0);
 
   useEffect(() => {
@@ -30,9 +32,32 @@ export default function BattleHub({ name: initialName = '' }) {
   }, [socket]);
 
   const nick = () => { const n = name.trim() || 'Player'; try { localStorage.setItem('bb-name', n); } catch { /* ignore */ } return n; };
-  const create = () => { setErr(''); socket.emit('create_room', { name: nick() }, (r) => (r.ok ? setScreen('room') : setErr(r.error))); };
-  const join = () => { setErr(''); socket.emit('join_room', { code: codeIn, name: nick() }, (r) => (r.ok ? setScreen('room') : setErr(r.error))); };
-  const exitRoom = () => { socket.emit('leave_room'); setRoom(null); setScreen('menu'); };
+  const create = () => {
+    if (busy) return;
+    setErr('');
+    setBusy(true);
+    socket.emit('create_room', { name: nick() }, (r) => {
+      setBusy(false);
+      if (r?.ok) setScreen('room');
+      else setErr(r?.error || 'Gagal membuat room');
+    });
+  };
+  const join = () => {
+    if (busy) return;
+    setErr('');
+    setBusy(true);
+    socket.emit('join_room', { code: codeIn, name: nick() }, (r) => {
+      setBusy(false);
+      if (r?.ok) setScreen('room');
+      else setErr(r?.error || 'Gagal bergabung');
+    });
+  };
+  const exitRoom = () => { setBusy(false); socket.emit('leave_room'); setRoom(null); setScreen('menu'); };
+  const copyCode = (code) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
 
   const isHost = room?.hostId === socket.id;
   const setOpt = (o) => socket.emit('set_options', { mode: room.mode, duration: room.duration || 120000, garbage: room.garbage, ...o });
@@ -46,29 +71,37 @@ export default function BattleHub({ name: initialName = '' }) {
       battle={{ socket, duration: match.duration, garbage: match.garbage, oppName: opp?.name || 'Lawan', isHost }} />;
   } else {
     content = (
-    <div className="min-h-[calc(100vh-7rem)] lg:min-h-[calc(100vh-3rem)] flex items-center justify-center p-4">
-      <div className="card p-6 w-full max-w-md shadow-2xl">
-        <h1 className="text-4xl font-bold text-center mb-1">Block Blast <span style={{ color: 'var(--bb-accent)' }}>Battle</span></h1>
+    <div className="min-h-[calc(100dvh-10rem)] lg:min-h-[calc(100dvh-3rem)] flex items-center justify-center p-2.5 sm:p-4">
+      <div className="card p-5 sm:p-6 w-full max-w-md shadow-2xl">
+        <h1 className="text-3xl sm:text-4xl font-bold text-center mb-1">Block Blast <span style={{ color: 'var(--bb-accent)' }}>Battle</span></h1>
         <p className="text-center text-sm opacity-70 mb-5">{online ? 'Terhubung ke server' : 'Menghubungkan ke server…'}</p>
 
         {screen === 'menu' && (
           <div className="space-y-3">
             <input className="field" placeholder="Nickname" maxLength={14} value={name} onChange={(e) => setName(e.target.value)} />
-            <button className="btn-warm w-full" onClick={() => { setSoloSeed((Math.random() * 2 ** 31) | 0); setScreen('solo'); }}>Main Solo</button>
-            <button className="btn-warm w-full" disabled={!online} onClick={create}>Buat Room</button>
+            <button type="button" className="btn-warm w-full" onClick={() => { setSoloSeed((Math.random() * 2 ** 31) | 0); setScreen('solo'); }}>Main Solo</button>
+            <button type="button" className="btn-warm w-full" disabled={!online || busy} onClick={create}>{busy ? 'Menghubungkan…' : 'Buat Room'}</button>
             <div className="flex gap-2">
-              <input className="field uppercase tracking-widest" placeholder="Kode room" maxLength={6} value={codeIn} onChange={(e) => setCodeIn(e.target.value.toUpperCase())} />
-              <button className="btn-warm" disabled={!online || codeIn.length < 4} onClick={join}>Gabung</button>
+              <input className="field min-w-0 flex-1 uppercase tracking-widest" placeholder="Kode room" maxLength={6} value={codeIn} onChange={(e) => setCodeIn(e.target.value.toUpperCase())} />
+              <button type="button" className="btn-warm shrink-0" disabled={!online || busy || codeIn.trim().length < 4} onClick={join}>{busy ? '…' : 'Gabung'}</button>
             </div>
             {err && <p className="text-center font-semibold text-rose-500">⚠ {err}</p>}
+          </div>
+        )}
+
+        {screen === 'room' && !room && (
+          <div className="space-y-4 text-center py-4">
+            <div className="text-sm font-semibold opacity-80">Menghubungkan ke room <span className="font-mono font-bold text-accent">{codeIn}</span>…</div>
+            <p className="text-xs opacity-60">Pastikan host sudah membuat room dan kodenya benar.</p>
+            <button type="button" className="btn-soft w-full" onClick={exitRoom}>Batal / Kembali</button>
           </div>
         )}
 
         {screen === 'room' && room && (
           <div className="space-y-4">
             <div className="text-center">
-              <div className="text-sm opacity-70">Kode room (klik untuk menyalin)</div>
-              <button className="text-5xl font-bold tracking-[.3em] hover:opacity-80 transition" onClick={() => navigator.clipboard?.writeText(room.code)}>{room.code}</button>
+              <div className="text-xs sm:text-sm opacity-70">{copied ? '✓ Kode tersalin!' : 'Kode room (tap untuk menyalin)'}</div>
+              <button type="button" className="text-3xl sm:text-5xl font-bold tracking-[.2em] sm:tracking-[.3em] hover:opacity-80 transition break-all" onClick={() => copyCode(room.code)}>{room.code}</button>
             </div>
             <div className="space-y-1">
               {room.players.map((p) => <div key={p.id} className="flex justify-between chip rounded-lg px-3 py-2"><span>{p.name}{p.id === socket.id ? ' (kamu)' : ''}</span><span className="opacity-70">{p.id === room.hostId ? 'Host' : 'Pemain'}</span></div>)}

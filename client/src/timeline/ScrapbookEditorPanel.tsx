@@ -20,6 +20,8 @@ import {
   BookmarkPlus,
   RotateCw,
   Search,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   ScrapbookElement,
@@ -93,6 +95,8 @@ interface EditorPanelProps {
   ) => void;
   onOpenMediaPool: (onPick: (url: string) => void) => void;
   onExportToLinimasa?: (el: ScrapbookElement) => void;
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
 }
 
 export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
@@ -110,6 +114,8 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
   onUpdateBackground,
   onOpenMediaPool,
   onExportToLinimasa,
+  mobileOpen = true,
+  onMobileOpenChange,
 }: EditorPanelProps) {
   const [tab, setTab] = useState<'add' | 'props' | 'bg'>('add');
   const [stickerCat, setStickerCat] = useState<'all' | StickerCategory>('all');
@@ -189,31 +195,57 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
 
   return (
     <div
-      className="fixed top-16 right-4 bottom-24 w-84 sm:w-96 p-4 sm:p-5 shadow-2xl z-30 flex flex-col rounded-3xl border border-[var(--border)] overflow-hidden font-display backdrop-blur-none"
+      className={`fixed inset-x-0 bottom-0 z-40 flex flex-col border-t lg:border border-[var(--border)] overflow-hidden font-display backdrop-blur-none shadow-2xl transition-[height] duration-200 safe-pb lg:pb-5 lg:top-16 lg:right-4 lg:left-auto lg:bottom-6 lg:w-96 lg:h-auto lg:max-h-none lg:rounded-3xl ${
+        mobileOpen
+          ? 'h-[48dvh] min-h-[260px] max-h-[500px] rounded-t-3xl px-3.5 pt-2 pb-2 lg:p-5'
+          : 'h-auto rounded-t-2xl px-2.5 pt-1.5 pb-1.5 lg:p-5'
+      }`}
       style={{ backgroundColor: 'var(--surface, #ffffff)', color: 'var(--fg, #1a1a1a)' }}
     >
-      {/* Header Panel */}
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
-        <div>
-          <h2 className="font-bold text-lg">Edit Halaman ({side === 'left' ? 'Kiri' : 'Kanan'})</h2>
-          <p className="text-xs opacity-70">Oleh User {currentUser}</p>
+      {/* Mobile Bottom-Sheet Drag/Toggle Handle */}
+      <button
+        type="button"
+        onClick={() => onMobileOpenChange?.(!mobileOpen)}
+        className="lg:hidden flex items-center justify-center gap-1.5 w-full py-1 mb-1 text-[10px] font-bold opacity-65 active:opacity-100 shrink-0"
+        aria-label={mobileOpen ? 'Kecilkan panel editor' : 'Buka panel editor'}
+      >
+        <span className="w-9 h-1 rounded-full bg-current opacity-40" />
+        <span className="ml-1 inline-flex items-center gap-0.5">
+          {mobileOpen ? (
+            <>
+              <ChevronDown size={13} /> Kanvas Penuh
+            </>
+          ) : (
+            <>
+              <ChevronUp size={13} /> Buka Panel ({side === 'left' ? 'Kiri' : 'Kanan'})
+            </>
+          )}
+        </span>
+      </button>
+
+      {/* Header Panel (selalu tampil di desktop, tampil saat sheet terbuka di mobile) */}
+      <div className={`${mobileOpen ? 'flex' : 'hidden lg:flex'} items-center justify-between pb-2 lg:pb-3 border-b border-[var(--border)] shrink-0`}>
+        <div className="min-w-0">
+          <h2 className="font-bold text-sm lg:text-lg truncate">Edit Halaman ({side === 'left' ? 'Kiri' : 'Kanan'})</h2>
+          <p className="hidden lg:block text-xs opacity-70">Oleh User {currentUser}</p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={onSwitchSide}
-            className="btn-soft text-xs px-2.5 py-1.5"
+            className="btn-soft text-[11px] lg:text-xs !px-2.5 !py-1.5"
             title="Ganti ke halaman sebelah"
           >
             ⇄ {side === 'left' ? 'Kanan' : 'Kiri'}
           </button>
-          <button onClick={onClose} className="p-1.5 rounded-xl hover:bg-chip transition">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-xl hover:bg-chip transition" aria-label="Tutup editor">
             <X size={18} />
           </button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1 p-1 bg-chip rounded-2xl my-3">
+      {/* Tabs (di mobile tetap tampil sebagai dock bar meski sheet dikecilkan) */}
+      <div className={`flex gap-1 p-1 bg-chip rounded-2xl shrink-0 ${mobileOpen ? 'my-2 lg:my-3' : 'my-0.5 lg:my-3'}`}>
         {[
           { id: 'add', label: 'Tambah', icon: Plus },
           { id: 'props', label: 'Properti', icon: Sliders },
@@ -221,19 +253,33 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
         ].map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id as any)}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-xl flex items-center justify-center gap-1 transition ${
+            type="button"
+            onClick={() => {
+              setTab(t.id as any);
+              if (!mobileOpen) onMobileOpenChange?.(true);
+            }}
+            className={`flex-1 py-1.5 text-[11px] lg:text-xs font-bold rounded-xl flex items-center justify-center gap-1 transition ${
               tab === t.id ? 'bg-[var(--surface)] text-accent shadow-sm' : 'opacity-70 hover:opacity-100'
             }`}
           >
             <t.icon size={14} />
-            {t.label}
+            <span>{t.label}</span>
           </button>
         ))}
+        {!mobileOpen && (
+          <button
+            type="button"
+            onClick={onSwitchSide}
+            className="lg:hidden px-2.5 py-1.5 text-[11px] font-bold rounded-xl opacity-80 hover:opacity-100 shrink-0"
+            title="Pindah sisi halaman"
+          >
+            ⇄
+          </button>
+        )}
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto pr-1 space-y-4 text-xs">
+      <div className={`${mobileOpen ? 'flex-1' : 'hidden lg:block lg:flex-1'} overflow-y-auto overflow-x-hidden pr-0.5 lg:pr-1 space-y-4 text-xs`}>
         {/* ================= TAB 1: TAMBAH ELEMEN ================= */}
         {tab === 'add' && (
           <div className="space-y-4">
@@ -371,14 +417,14 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
                 )}
               </div>
 
-              {/* Kategori pills */}
-              <div className="flex flex-wrap gap-1">
+              {/* Kategori pills (scroll horizontal rapi di HP, wrap di desktop) */}
+              <div className="flex flex-nowrap lg:flex-wrap gap-1 overflow-x-auto no-scrollbar pb-0.5">
                 {STICKER_CATEGORIES.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => setStickerCat(c.id)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition ${
+                    className={`shrink-0 px-2.5 lg:px-2 py-1 rounded-lg text-[10px] font-bold transition ${
                       stickerCat === c.id && !stickerSearch
                         ? 'bg-accent text-white shadow-sm'
                         : 'bg-chip opacity-75 hover:opacity-100'
@@ -390,12 +436,12 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
               </div>
 
               {/* Swatch warna cepat (Auto = warna asli tiap stiker) */}
-              <div className="flex items-center gap-1 flex-wrap py-0.5">
+              <div className="flex items-center gap-1.5 lg:gap-1 flex-nowrap lg:flex-wrap overflow-x-auto no-scrollbar py-0.5">
                 <button
                   type="button"
                   onClick={() => setStickerTint('')}
                   title="Warna asli (Auto)"
-                  className={`px-1.5 h-5 rounded-md text-[9px] font-bold border transition ${
+                  className={`shrink-0 px-1.5 h-6 lg:h-5 rounded-md text-[9px] font-bold border transition ${
                     !stickerTint ? 'border-accent text-accent bg-accent/10' : 'border-[var(--border)] opacity-70'
                   }`}
                 >
@@ -407,8 +453,8 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
                     type="button"
                     onClick={() => setStickerTint(hex)}
                     title={hex}
-                    className={`w-4 h-4 rounded-full border border-black/20 transition-transform ${
-                      stickerTint === hex ? 'scale-125 ring-2 ring-accent' : 'hover:scale-110'
+                    className={`shrink-0 w-5 h-5 lg:w-4 lg:h-4 rounded-full border border-black/20 transition-transform ${
+                      stickerTint === hex ? 'scale-110 ring-2 ring-accent' : 'hover:scale-110'
                     }`}
                     style={{ backgroundColor: hex }}
                   />
@@ -418,14 +464,14 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
                   value={stickerTint || '#ff6b8b'}
                   onChange={(e) => setStickerTint(e.target.value)}
                   title="Pilih warna bebas"
-                  className="w-5 h-5 rounded cursor-pointer border-0 p-0 bg-transparent"
+                  className="shrink-0 w-6 h-6 lg:w-5 lg:h-5 rounded cursor-pointer border-0 p-0 bg-transparent"
                 />
               </div>
 
               {/* Grid thumbnail vektor asli */}
-              <div className="grid grid-cols-3 gap-1.5 max-h-80 overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-3 gap-1.5 max-h-56 lg:max-h-80 overflow-y-auto pr-0.5">
                 {filteredStickers.length === 0 ? (
-                  <div className="col-span-3 py-8 text-center opacity-55 text-[11px]">
+                  <div className="col-span-full py-8 text-center opacity-55 text-[11px]">
                     Dekorasi tidak ditemukan.
                   </div>
                 ) : (

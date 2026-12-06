@@ -21,7 +21,7 @@ export function LetterModal({ letter, onClose }: LetterModalProps) {
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
-          className="relative max-w-lg w-full rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20"
+          className="relative max-w-lg w-full rounded-3xl p-5 sm:p-8 shadow-2xl border border-white/20"
           style={{ background: th.bg, color: th.ink }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -199,12 +199,12 @@ export function SharedMediaPickerModal({ open, items, onSelect, onUploadNew, onC
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
-          className="max-w-2xl w-full p-6 shadow-2xl relative max-h-[85vh] flex flex-col rounded-3xl border border-[var(--border)]"
+          className="max-w-2xl w-full p-4 sm:p-6 safe-pb sm:pb-6 shadow-2xl relative max-h-[88dvh] sm:max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--border)]"
           style={{ backgroundColor: 'var(--surface, #ffffff)', color: 'var(--fg, #1a1a1a)' }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -230,7 +230,7 @@ export function SharedMediaPickerModal({ open, items, onSelect, onUploadNew, onC
               <button
                 key={t.id}
                 onClick={() => setSourceFilter(t.id)}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-xl transition ${
+                className={`flex-1 py-1.5 px-1 text-[11px] sm:text-xs font-bold rounded-xl transition truncate ${
                   sourceFilter === t.id
                     ? 'bg-[var(--surface)] text-accent shadow-sm'
                     : 'opacity-70 hover:opacity-100'

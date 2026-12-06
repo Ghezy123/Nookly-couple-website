@@ -118,12 +118,15 @@ export function ScrapbookView({
   const [editSide, setEditSide] = useState<'left' | 'right'>('right');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingCover, setEditingCover] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
   const coverImgInputRef = useRef<HTMLInputElement>(null);
 
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const editingCoverRef = useRef(editingCover);
   editingCoverRef.current = editingCover;
+  const mobileSheetOpenRef = useRef(mobileSheetOpen);
+  mobileSheetOpenRef.current = mobileSheetOpen;
 
   // Status sinkronisasi realtime & presence pasangan
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
@@ -634,8 +637,19 @@ export function ScrapbookView({
       },
       insets: () => {
         const vw = window.innerWidth;
-        const right = editingRef.current && vw >= 1024 ? 388 : editingCoverRef.current && vw >= 768 ? 284 : 0;
-        return { top: 64, right, bottom: 72 };
+        const vh = containerRef.current?.clientHeight || window.innerHeight;
+        const isDesktop = vw >= 1024;
+        const right = editingRef.current && isDesktop ? 396 : editingCoverRef.current && vw >= 768 ? 284 : 0;
+        let bottom = vw < 640 ? 64 : 72;
+        if (editingRef.current && !isDesktop) {
+          bottom = mobileSheetOpenRef.current
+            ? Math.min(500, Math.max(260, Math.round(vh * 0.48))) + 12
+            : 84;
+        } else if (editingCoverRef.current && vw < 768) {
+          bottom = Math.min(460, Math.max(240, Math.round(vh * 0.48))) + 12;
+        }
+        const top = vw < 640 ? (editingRef.current ? 56 : 86) : 64;
+        return { top, right, bottom };
       },
     });
 
@@ -665,10 +679,20 @@ export function ScrapbookView({
 
   useEffect(() => {
     engineRef.current?.requestRender();
-  }, [editingCover]);
+  }, [editingCover, mobileSheetOpen]);
 
-  // Pointer drag untuk orbit 3D (abaikan klik tepat sesudah orbit)
-  const dragRef = useRef<{ id: number; lx: number; ly: number; moved: boolean } | null>(null);
+  // Kunci scroll halaman belakang saat mode edit layar penuh di HP/tablet
+  useEffect(() => {
+    if ((!editing && !editingCover) || window.innerWidth >= 1024) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [editing, editingCover]);
+
+  // Pointer drag untuk orbit 3D (abaikan klik tepat sesudah orbit; toleransi tap jari 12px di HP)
+  const dragRef = useRef<{ id: number; sx: number; sy: number; lx: number; ly: number; isTouch: boolean; moved: boolean } | null>(null);
   const suppressNextClickRef = useRef(false);
 
   const handleStageClick = (e: React.MouseEvent) => {
@@ -724,18 +748,34 @@ export function ScrapbookView({
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (editing) return;
-    dragRef.current = { id: e.pointerId, lx: e.clientX, ly: e.clientY, moved: false };
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    dragRef.current = {
+      id: e.pointerId,
+      sx: e.clientX,
+      sy: e.clientY,
+      lx: e.clientX,
+      ly: e.clientY,
+      isTouch: e.pointerType === 'touch',
+      moved: false,
+    };
+    try {
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    } catch { /* ignore Safari synthetic capture */ }
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragRef.current || !mode3d || !engineRef.current || editing) return;
-    const dx = e.clientX - dragRef.current.lx;
-    const dy = e.clientY - dragRef.current.ly;
-    if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
-    engineRef.current.orbitBy(dx, dy);
-    dragRef.current.lx = e.clientX;
-    dragRef.current.ly = e.clientY;
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId || !mode3d || !engineRef.current || editing) return;
+    const dx = e.clientX - d.lx;
+    const dy = e.clientY - d.ly;
+    const thresh = d.isTouch ? 12 : 4;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > thresh) {
+      d.moved = true;
+    }
+    if (d.moved) {
+      engineRef.current.orbitBy(dx, dy);
+    }
+    d.lx = e.clientX;
+    d.ly = e.clientY;
   };
 
   const handlePointerUp = () => {
@@ -1209,8 +1249,16 @@ export function ScrapbookView({
   // Total Spreads
   const totalLeaves = Math.floor(state.pages.length / 2) + 2;
 
+  const isMobileFullscreen = editing || editingCover;
+
   return (
-    <div className="relative w-full h-[78vh] sm:h-[84vh] rounded-3xl overflow-hidden bg-[#e6d6bf] border border-[var(--border)] shadow-xl font-display select-none">
+    <div
+      className={`${
+        isMobileFullscreen
+          ? 'fixed inset-0 z-40 h-[100dvh] rounded-none border-0 lg:relative lg:inset-auto lg:z-auto lg:h-[84vh] lg:rounded-3xl lg:border'
+          : 'relative h-[66dvh] min-h-[420px] sm:h-[78dvh] lg:h-[84vh] rounded-2xl sm:rounded-3xl border'
+      } w-full overflow-hidden bg-[#e6d6bf] border-[var(--border)] shadow-xl font-display select-none`}
+    >
       {/* 3D WebGL Canvas Stage */}
       <div
         ref={containerRef}
@@ -1219,7 +1267,7 @@ export function ScrapbookView({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="w-full h-full cursor-grab active:cursor-grabbing"
+        className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
       />
 
       {/* Canva 2D Overlay saat mode edit */}
@@ -1234,32 +1282,44 @@ export function ScrapbookView({
           onDragStart={handleOverlayDragStart}
           onLiveTransform={handleOverlayLiveTransform}
           onChange={handleUpdateElement}
-          onOpenProps={() => {}}
+          onOpenProps={() => setMobileSheetOpen(true)}
         />
       )}
 
       {/* Top Bar Controls */}
-      <div className="absolute top-4 left-4 right-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-30">
-        <div className="flex items-center gap-2 pointer-events-auto">
-          <div className="card px-3.5 py-2 shadow-md flex items-center gap-2 bg-[var(--surface)]/90 backdrop-blur-md">
-            <BookOpen size={18} className="text-accent" />
-            <span className="font-bold text-sm tracking-tight">{state.meta.title}</span>
+      <div
+        className={`absolute left-2.5 right-2.5 sm:left-4 sm:right-4 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pointer-events-none z-30 ${
+          isMobileFullscreen ? 'top-[max(0.6rem,env(safe-area-inset-top))] lg:top-4' : 'top-2.5 sm:top-4'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0">
+          <div
+            className={`${
+              editing ? 'hidden sm:flex' : 'flex'
+            } card !p-0 !px-2.5 sm:!px-3.5 !py-1.5 sm:!py-2 !rounded-xl sm:!rounded-2xl shadow-md items-center gap-1.5 sm:gap-2 bg-[var(--surface)]/90 backdrop-blur-md min-w-0`}
+          >
+            <BookOpen size={16} className="text-accent shrink-0" />
+            <span className="font-bold text-xs sm:text-sm tracking-tight truncate max-w-[115px] sm:max-w-[220px]">
+              {state.meta.title}
+            </span>
           </div>
 
-          <button
-            onClick={() => setMode3d(!mode3d)}
-            disabled={editing}
-            className={`btn-soft text-xs shadow-md backdrop-blur-md ${
-              mode3d ? 'text-accent border border-accent/40' : ''
-            }`}
-            title="Ganti Sudut Pandang"
-          >
-            {mode3d ? <Box size={14} /> : <Eye size={14} />}
-            <span className="hidden sm:inline">{mode3d ? '3D View' : 'Flat View'}</span>
-          </button>
+          {!editing && (
+            <button
+              onClick={() => setMode3d(!mode3d)}
+              disabled={editing}
+              className={`btn-soft !px-2 sm:!px-3 !py-1.5 sm:!py-2 !rounded-xl sm:!rounded-2xl text-xs shadow-md backdrop-blur-md ${
+                mode3d ? 'text-accent border border-accent/40' : ''
+              }`}
+              title="Ganti Sudut Pandang"
+            >
+              {mode3d ? <Box size={14} /> : <Eye size={14} />}
+              <span className="hidden sm:inline">{mode3d ? '3D View' : 'Flat View'}</span>
+            </button>
+          )}
 
           {/* Collaborative Sync Status + Live Presence Badge */}
-          <div className="card px-3 py-1.5 shadow-md flex items-center gap-2 bg-[var(--surface)]/90 backdrop-blur-md text-[11px] font-bold">
+          <div className="card !p-0 !px-2.5 sm:!px-3 !py-1.5 !rounded-xl sm:!rounded-2xl shadow-md flex items-center gap-1.5 sm:gap-2 bg-[var(--surface)]/90 backdrop-blur-md text-[11px] font-bold">
             {syncStatus === 'saving' ? (
               <span className="text-amber-500 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
@@ -1277,62 +1337,68 @@ export function ScrapbookView({
               </span>
             )}
             {partnerOnline && (
-              <span className="pl-2 border-l border-[var(--border)] text-accent flex items-center gap-1">
+              <span className="pl-1.5 sm:pl-2 border-l border-[var(--border)] text-accent flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="truncate max-w-[90px]">{partnerFocus?.name || partnerName}</span>
+                <span className="truncate max-w-[68px] sm:max-w-[90px]">{partnerFocus?.name || partnerName}</span>
               </span>
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="flex items-center gap-1 sm:gap-2 pointer-events-auto flex-wrap justify-end">
           <button
             onClick={handleUndo}
             disabled={historyMeta.idx <= 0}
-            className="btn-soft p-2 disabled:opacity-40 shadow-md backdrop-blur-md"
+            className="btn-soft !p-1.5 sm:!p-2 !rounded-xl sm:!rounded-2xl disabled:opacity-40 shadow-md backdrop-blur-md"
             title="Undo (Ctrl+Z)"
           >
-            <Undo2 size={16} />
+            <Undo2 size={15} />
           </button>
           <button
             onClick={handleRedo}
             disabled={historyMeta.idx >= historyMeta.len - 1}
-            className="btn-soft p-2 disabled:opacity-40 shadow-md backdrop-blur-md"
+            className="btn-soft !p-1.5 sm:!p-2 !rounded-xl sm:!rounded-2xl disabled:opacity-40 shadow-md backdrop-blur-md"
             title="Redo (Ctrl+Y)"
           >
-            <Redo2 size={16} />
+            <Redo2 size={15} />
           </button>
 
           {!editing ? (
-            <div className="flex gap-1.5">
-              <button
-                onClick={() => {
-                  setEditing(true);
-                  setEditSide('left');
-                  setSelectedId(null);
-                }}
-                disabled={turned < 2 || turned > state.pages.length / 2 + 1}
-                className="btn-soft text-xs font-bold disabled:opacity-40 shadow-md backdrop-blur-md"
-              >
-                <Edit3 size={14} /> Edit Kiri
-              </button>
-              <button
-                onClick={() => {
-                  setEditing(true);
-                  setEditSide('right');
-                  setSelectedId(null);
-                }}
-                disabled={turned < 1 || turned > state.pages.length / 2}
-                className="btn-warm text-xs font-bold disabled:opacity-40 shadow-md"
-              >
-                <Edit3 size={14} /> Edit Kanan
-              </button>
+            <div className="flex gap-1 sm:gap-1.5">
+              {turned >= 2 && turned <= state.pages.length / 2 + 1 && (
+                <button
+                  onClick={() => {
+                    setEditingCover(false);
+                    setEditing(true);
+                    setEditSide('left');
+                    setMobileSheetOpen(true);
+                    setSelectedId(null);
+                  }}
+                  className="btn-soft !px-2 sm:!px-3 !py-1.5 sm:!py-2 !rounded-xl sm:!rounded-2xl text-[11px] sm:text-xs font-bold shadow-md backdrop-blur-md"
+                >
+                  <Edit3 size={13} /> <span className="hidden sm:inline">Edit </span>Kiri
+                </button>
+              )}
+              {turned >= 1 && turned <= state.pages.length / 2 && (
+                <button
+                  onClick={() => {
+                    setEditingCover(false);
+                    setEditing(true);
+                    setEditSide('right');
+                    setMobileSheetOpen(true);
+                    setSelectedId(null);
+                  }}
+                  className="btn-warm !px-2.5 sm:!px-3.5 !py-1.5 sm:!py-2 !rounded-xl sm:!rounded-2xl text-[11px] sm:text-xs font-bold shadow-md"
+                >
+                  <Edit3 size={13} /> <span className="hidden sm:inline">Edit </span>Kanan
+                </button>
+              )}
               {(turned === 0 || turned === totalLeaves - 1) && (
                 <button
                   onClick={() => setEditingCover(true)}
-                  className="btn-soft text-xs font-bold shadow-md backdrop-blur-md text-accent border border-accent/40"
+                  className="btn-soft !px-2.5 sm:!px-3 !py-1.5 sm:!py-2 !rounded-xl sm:!rounded-2xl text-[11px] sm:text-xs font-bold shadow-md backdrop-blur-md text-accent border border-accent/40"
                 >
-                  <Palette size={14} /> Edit Sampul
+                  <Palette size={13} /> <span className="hidden sm:inline">Edit </span>Sampul
                 </button>
               )}
             </div>
@@ -1342,61 +1408,67 @@ export function ScrapbookView({
                 setEditing(false);
                 setSelectedId(null);
               }}
-              className="btn-warm text-xs font-bold shadow-md bg-emerald-600 hover:bg-emerald-500"
+              className="btn-warm !px-3 sm:!px-4 !py-1.5 sm:!py-2 !rounded-xl sm:!rounded-2xl text-[11px] sm:text-xs font-bold shadow-md bg-emerald-600 hover:bg-emerald-500"
             >
-              ✓ Selesai Edit
+              ✓ Selesai<span className="hidden sm:inline"> Edit</span>
             </button>
           )}
 
+          {!editing && (
+            <button
+              onClick={handleAddLeaf}
+              className="btn-soft !p-1.5 sm:!p-2 !rounded-xl sm:!rounded-2xl shadow-md backdrop-blur-md text-accent"
+              title="Tambah 2 Halaman Baru"
+            >
+              <Plus size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Bar: Spread Navigator (disembunyikan saat mode edit agar tidak tabrakan dengan bottom sheet HP) */}
+      {!editing && !editingCover && (
+        <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 sm:gap-3 z-30 pointer-events-auto max-w-[92%]">
           <button
-            onClick={handleAddLeaf}
-            className="btn-soft p-2 shadow-md backdrop-blur-md text-accent"
-            title="Tambah 2 Halaman Baru"
+            onClick={() => engineRef.current?.prev()}
+            disabled={turned <= 0}
+            className="btn-soft !p-2 sm:!p-2.5 !rounded-full shadow-lg disabled:opacity-30 backdrop-blur-md shrink-0"
+            title="Halaman Sebelumnya"
           >
-            <Plus size={16} />
+            <ChevronLeft size={19} />
+          </button>
+
+          <div className="card !px-3.5 sm:!px-4 !py-1.5 !rounded-2xl shadow-lg backdrop-blur-md text-xs font-bold text-center whitespace-nowrap">
+            {turned === 0
+              ? 'Sampul Depan'
+              : turned === totalLeaves - 1
+              ? 'Sampul Belakang'
+              : `Hal. ${2 * turned - 2} – ${2 * turned - 1}`}
+            <div className="text-[10px] opacity-60 font-medium">
+              {turned + 1} / {totalLeaves} spread
+            </div>
+          </div>
+
+          <button
+            onClick={() => engineRef.current?.next()}
+            disabled={turned >= totalLeaves - 1}
+            className="btn-soft !p-2 sm:!p-2.5 !rounded-full shadow-lg disabled:opacity-30 backdrop-blur-md shrink-0"
+            title="Halaman Selanjutnya"
+          >
+            <ChevronRight size={19} />
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Bottom Bar: Spread Navigator */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 z-30 pointer-events-auto">
-        <button
-          onClick={() => engineRef.current?.prev()}
-          disabled={turned <= 0 || editing}
-          className="btn-soft p-2.5 rounded-full shadow-lg disabled:opacity-30 backdrop-blur-md"
-          title="Halaman Sebelumnya"
-        >
-          <ChevronLeft size={20} />
-        </button>
-
-        <div className="card px-4 py-1.5 shadow-lg backdrop-blur-md text-xs font-bold text-center">
-          {turned === 0
-            ? 'Sampul Depan'
-            : turned === totalLeaves - 1
-            ? 'Sampul Belakang'
-            : `Halaman ${2 * turned - 2} – ${2 * turned - 1}`}
-          <div className="text-[10px] opacity-60 font-medium">
-            {turned + 1} dari {totalLeaves} spread
-          </div>
-        </div>
-
-        <button
-          onClick={() => engineRef.current?.next()}
-          disabled={turned >= totalLeaves - 1 || editing}
-          className="btn-soft p-2.5 rounded-full shadow-lg disabled:opacity-30 backdrop-blur-md"
-          title="Halaman Selanjutnya"
-        >
-          <ChevronRight size={20} />
-        </button>
-      </div>
-
-      {/* Side Editor Panel saat mode edit aktif */}
+      {/* Side Editor Panel (Desktop) / Canva Bottom Sheet (Mobile & Tablet) */}
       {editing && editPage && (
         <ScrapbookEditorPanel
           page={editPage}
           side={editSide}
           selectedId={selectedId}
           currentUser={currentUser}
+          mobileOpen={mobileSheetOpen}
+          onMobileOpenChange={setMobileSheetOpen}
           onClose={handleCloseEditor}
           onSwitchSide={handleSwitchSide}
           onAddElement={handleAddElement}
@@ -1410,16 +1482,14 @@ export function ScrapbookView({
         />
       )}
 
-      {/* Cover Editor Panel */}
+      {/* Cover Editor Panel (Bottom sheet di HP, side panel di tablet/desktop) */}
       {editingCover && (
         <div
-          className="absolute top-0 right-0 h-full z-40 flex flex-col overflow-y-auto"
+          className="absolute inset-x-0 bottom-0 h-[48dvh] min-h-[240px] max-h-[460px] rounded-t-3xl border-t safe-pb md:inset-y-0 md:left-auto md:right-0 md:h-full md:max-h-none md:w-[280px] md:rounded-none md:border-t-0 md:border-l border-[var(--border)] z-40 flex flex-col overflow-y-auto"
           style={{
-            width: 280,
             backgroundColor: 'var(--surface, #ffffff)',
             color: 'var(--fg, #1a1a1a)',
-            borderLeft: '1px solid var(--border)',
-            boxShadow: '-6px 0 24px rgba(0,0,0,0.12)',
+            boxShadow: '0 -6px 24px rgba(0,0,0,0.14)',
           }}
         >
           {/* Header */}

@@ -4,9 +4,11 @@ import {
   Eye,
   EyeOff,
   Film,
+  Link2,
   Maximize,
   Minimize,
   Monitor,
+  Play,
   Radio,
   RefreshCw,
   Square,
@@ -15,6 +17,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import LinkSyncPlayer from './LinkSyncPlayer.jsx';
+import { parseNobarLink } from './linkParser.js';
 import { createNobarSignaling } from './nobarSignaling.js';
 import {
   applySenderTuning,
@@ -29,6 +33,10 @@ import {
 
 const REACTIONS = ['❤️', '😂', '😱', '😭', '🔥', '👏'];
 const MAX_ICE_RETRIES = 3;
+const isIOSDevice = () =>
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
 function applyPreferredCodec(pc, preferredCodec) {
   try {
@@ -61,11 +69,18 @@ export default function NobarPage({ info, onActiveChange }) {
   const [fps, setFps] = useState(60);
   const [priority, setPriority] = useState('balanced');
   const [codec, setCodec] = useState('auto');
-  const [mode, setMode] = useState('idle'); // 'idle' | 'hosting-screen' | 'hosting-file' | 'watching'
+  const [mode, setMode] = useState('idle'); // 'idle' | 'hosting-screen' | 'hosting-file' | 'watching' | 'link-sync'
   const [hasAudio, setHasAudio] = useState(true);
   const [hidePreview, setHidePreview] = useState(false);
   const [fileUrl, setFileUrl] = useState(null);
   const [fileName, setFileName] = useState('');
+  const [linkInput, setLinkInput] = useState('');
+  const [showLinkBox, setShowLinkBox] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.mediaDevices?.getDisplayMedia
+  );
+  const [linkMedia, setLinkMedia] = useState(null);
+  const [linkInitialSync, setLinkInitialSync] = useState(null);
+  const [linkIsLeader, setLinkIsLeader] = useState(false);
   const [connState, setConnState] = useState('idle'); // 'idle' | 'connecting' | 'reconnecting' | 'connected' | 'failed'
   const [liveStats, setLiveStats] = useState(null);
   const [volume, setVolume] = useState(100); // 0 - 300%
@@ -89,6 +104,11 @@ export default function NobarPage({ info, onActiveChange }) {
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
+
+  const linkMediaRef = useRef(linkMedia);
+  linkMediaRef.current = linkMedia;
+  const linkSyncApiRef = useRef(null);
+  const linkInputRef = useRef(null);
 
   const settingsRef = useRef({ quality, fps, priority, codec });
   settingsRef.current = { quality, fps, priority, codec };
@@ -175,6 +195,9 @@ export default function NobarPage({ info, onActiveChange }) {
     setFileUrl(null);
     setFileName('');
     setHidePreview(false);
+    setLinkMedia(null);
+    setLinkInitialSync(null);
+    setLinkIsLeader(false);
     setMode('idle');
     setConnState('idle');
     setHasAudio(true);
@@ -182,9 +205,19 @@ export default function NobarPage({ info, onActiveChange }) {
   }, [cleanupAudioGraph, cleanupPeer]);
 
   // Setup AudioContext: Gain (boost dulu) -> DynamicsCompressor (brickwall limiter anti-pecah!)
+  // Di iOS/iPadOS Safari, WebRTC MediaStreamSource sering bisu bila <video> di-mute, jadi pakai audio <video> langsung.
   const setupAudioBooster = useCallback((stream) => {
     const audioTrack = stream?.getAudioTracks?.()[0];
     if (!audioTrack) return;
+    if (isIOSDevice()) {
+      const v = remoteVideoRef.current;
+      if (v) {
+        v.muted = false;
+        v.volume = Math.min(1, volumeRef.current / 100);
+        v.play().catch(() => setAudioLocked(true));
+      }
+      return;
+    }
     if (attachedAudioTrackIdRef.current === audioTrack.id && audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
       return; // Hindari reset ganda saat ontrack terpanggil untuk video + audio
     }
@@ -225,6 +258,9 @@ export default function NobarPage({ info, onActiveChange }) {
   useEffect(() => {
     if (gainNodeRef.current && audioCtxRef.current) {
       gainNodeRef.current.gain.setTargetAtTime(volume / 100, audioCtxRef.current.currentTime, 0.03);
+    } else if (isIOSDevice() && remoteVideoRef.current) {
+      remoteVideoRef.current.muted = volume === 0;
+      remoteVideoRef.current.volume = Math.min(1, volume / 100);
     }
   }, [volume]);
 
@@ -395,7 +431,7 @@ export default function NobarPage({ info, onActiveChange }) {
     });
 
     const unsubState = sig.on('state', (st) => {
-      if (st.active === false && modeRef.current === 'watching') {
+      if (st.active === false && (modeRef.current === 'watching' || modeRef.current === 'link-sync')) {
         stopAllRef.current?.(false);
       } else if (typeof st.hasAudio === 'boolean') {
         setHasAudio(st.hasAudio);
@@ -425,6 +461,55 @@ export default function NobarPage({ info, onActiveChange }) {
             const pc = pcRef.current;
             if (!pc || pc.connectionState !== 'connected') {
               sendOfferRef.current?.(localStreamRef.current);
+            }
+          } else if (modeRef.current === 'link-sync' && linkMediaRef.current) {
+            const snap = linkSyncApiRef.current?.getSnapshot?.() || {
+              time: linkMediaRef.current.startAt || 0,
+              playing: false,
+              rate: 1,
+              sentAt: Date.now(),
+            };
+            sig.sendSignal({
+              type: 'link_open',
+              url: linkMediaRef.current.url,
+              sync: snap,
+            });
+          }
+          return;
+        }
+
+        if (msg.type === 'link_open' && msg.url) {
+          // Validasi ulang URL di sisi penerima agar aman dari payload berbahaya
+          const parsed = parseNobarLink(msg.url);
+          if (!parsed.ok) return;
+          cleanupPeer();
+          cleanupAudioGraph();
+          setErr('');
+          const cur = linkMediaRef.current;
+          if (modeRef.current === 'link-sync' && cur && cur.provider === parsed.provider && cur.id === parsed.id) {
+            if (msg.sync) linkSyncApiRef.current?.applyRemote?.({ ...msg.sync, action: 'force' });
+          } else {
+            setLinkMedia(parsed);
+            setLinkInitialSync(msg.sync || { time: parsed.startAt || 0, playing: false, rate: 1, sentAt: Date.now() });
+            setLinkIsLeader(false);
+            setMode('link-sync');
+            setConnState('idle');
+          }
+          return;
+        }
+
+        if (msg.type === 'link_sync') {
+          if (modeRef.current === 'link-sync') {
+            linkSyncApiRef.current?.applyRemote?.(msg);
+          }
+          return;
+        }
+
+        if (msg.type === 'link_request') {
+          if (modeRef.current === 'link-sync' && linkMediaRef.current) {
+            const snap = linkSyncApiRef.current?.getSnapshot?.();
+            if (snap) {
+              sig.sendSignal({ type: 'link_sync', action: 'force', ...snap });
             }
           }
           return;
@@ -688,20 +773,78 @@ export default function NobarPage({ info, onActiveChange }) {
     if (partnerOnline) await sendOffer(stream);
   };
 
-  const toggleFullscreen = () => {
+  // Opsi C: Nobar via Link Video Resmi (YouTube, Vimeo, .mp4/.webm, TikTok, Google Drive, Dailymotion)
+  const startLinkSync = useCallback(
+    (rawUrl) => {
+      const parsed = parseNobarLink(rawUrl);
+      if (!parsed.ok) {
+        setErr(parsed.error);
+        return false;
+      }
+      setErr('');
+      cleanupPeer();
+      cleanupAudioGraph();
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      const initial = {
+        time: parsed.startAt || 0,
+        playing: true,
+        rate: 1,
+        sentAt: Date.now(),
+      };
+      setLinkMedia(parsed);
+      setLinkInitialSync(initial);
+      setLinkIsLeader(true);
+      setMode('link-sync');
+      setConnState('idle');
+      setLinkInput('');
+      sigRef.current?.sendSignal({
+        type: 'link_open',
+        url: parsed.url,
+        sync: initial,
+      });
+      return true;
+    },
+    [cleanupAudioGraph, cleanupPeer]
+  );
+
+  const toggleFullscreen = (customVideo) => {
     const el = playerBoxRef.current;
-    if (!el) return;
-    if (!document.fullscreenElement) {
-      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
-    } else {
-      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    const vid =
+      customVideo && typeof customVideo.webkitEnterFullscreen === 'function'
+        ? customVideo
+        : mode === 'watching'
+          ? remoteVideoRef.current
+          : hostVideoRef.current;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!fsEl) {
+      if (el?.requestFullscreen) {
+        el.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {
+          vid?.webkitEnterFullscreen?.();
+        });
+      } else if (el?.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      } else if (vid?.webkitEnterFullscreen) {
+        // Fallback resmi iPhone / iPad Safari
+        vid.webkitEnterFullscreen();
+      }
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+    } else if (document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
     }
   };
 
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+    };
   }, []);
 
   // Pasang localStream/remoteStream ke elemen <video> saat mode/hidePreview berubah
@@ -721,10 +864,15 @@ export default function NobarPage({ info, onActiveChange }) {
         if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
           remoteVideoRef.current.srcObject = remoteStreamRef.current;
         }
-        remoteVideoRef.current.muted = true;
-        remoteVideoRef.current.play().catch(() => {});
+        remoteVideoRef.current.muted = !isIOSDevice() || volumeRef.current === 0;
+        if (isIOSDevice()) {
+          remoteVideoRef.current.volume = Math.min(1, volumeRef.current / 100);
+        }
+        remoteVideoRef.current.play().catch(() => {
+          if (isIOSDevice()) setAudioLocked(true);
+        });
       }
-      if (audioPullRef.current && remoteStreamRef.current.getAudioTracks().length > 0) {
+      if (!isIOSDevice() && audioPullRef.current && remoteStreamRef.current.getAudioTracks().length > 0) {
         if (audioPullRef.current.srcObject !== remoteStreamRef.current) {
           audioPullRef.current.srcObject = remoteStreamRef.current;
         }
@@ -734,7 +882,17 @@ export default function NobarPage({ info, onActiveChange }) {
   }, [mode, hidePreview]);
 
   const unlockAudio = () => {
-    audioCtxRef.current?.resume().then(() => setAudioLocked(false)).catch(() => {});
+    if (audioCtxRef.current) {
+      audioCtxRef.current.resume().then(() => setAudioLocked(false)).catch(() => {});
+    }
+    if (remoteVideoRef.current) {
+      if (isIOSDevice()) {
+        remoteVideoRef.current.muted = volumeRef.current === 0;
+        remoteVideoRef.current.volume = Math.min(1, volumeRef.current / 100);
+      }
+      remoteVideoRef.current.play().then(() => setAudioLocked(false)).catch(() => {});
+    }
+    audioPullRef.current?.play?.().catch(() => {});
   };
 
   const handleManualReconnect = () => {
@@ -747,8 +905,13 @@ export default function NobarPage({ info, onActiveChange }) {
     }
   };
 
+  const canScreenShare = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia);
+  const canStreamFile =
+    typeof HTMLVideoElement !== 'undefined' &&
+    Boolean(HTMLVideoElement.prototype.captureStream || HTMLVideoElement.prototype.mozCaptureStream);
+
   return (
-    <div className="max-w-4xl mx-auto px-3 pb-24 lg:pb-10 space-y-4">
+    <div className="max-w-4xl mx-auto px-2.5 sm:px-3 pt-2 lg:pt-0 pb-4 lg:pb-10 space-y-3.5 sm:space-y-4">
       {/* Header status ringkas */}
       <div className="card flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -764,10 +927,10 @@ export default function NobarPage({ info, onActiveChange }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full">
           {liveStats && (
-            <span className="chip text-xs tabular-nums">
-              <Radio size={13} className="text-emerald-400" />
+            <span className="chip text-[11px] sm:text-xs tabular-nums flex-wrap max-w-full">
+              <Radio size={13} className="text-emerald-400 shrink-0" />
               {liveStats.h}p • {liveStats.fps}fps
               {liveStats.mbps ? ` • ${liveStats.mbps} Mbps` : ''}
               {liveStats.codec ? ` • ${liveStats.codec}` : ''}
@@ -858,25 +1021,46 @@ export default function NobarPage({ info, onActiveChange }) {
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3 pt-1">
+          <div className="grid sm:grid-cols-3 gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShowLinkBox(true);
+                setTimeout(() => linkInputRef.current?.focus(), 40);
+              }}
+              className={`${!canScreenShare ? 'btn-warm' : 'btn-soft border border-accent/35'} py-4 flex-col !gap-1.5 text-center`}
+            >
+              <Link2 size={24} className={canScreenShare ? 'text-accent' : ''} />
+              <span className="text-base">Tonton via Link</span>
+              <span className={`text-xs font-normal ${!canScreenShare ? 'opacity-90' : 'opacity-75'}`}>
+                Semua perangkat • resmi & anti-lag
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={startScreenShare}
+              disabled={!canScreenShare}
               className="btn-warm py-4 flex-col !gap-1.5 text-center"
             >
               <Monitor size={24} />
               <span className="text-base">Share Screen</span>
-              <span className="text-xs font-normal opacity-85">Pilih tab browser + centang audio</span>
+              <span className="text-xs font-normal opacity-85">
+                {canScreenShare ? 'Pilih tab browser + centang audio' : 'Khusus browser PC/laptop (HP tetap bisa nonton)'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="btn-soft py-4 flex-col !gap-1.5 text-center border border-white/10"
+              disabled={!canStreamFile}
+              className="btn-soft py-4 flex-col !gap-1.5 text-center border border-white/10 disabled:opacity-50"
             >
               <Upload size={24} />
               <span className="text-base">Putar File Video</span>
-              <span className="text-xs font-normal opacity-70">MP4 / WebM / MKV tanpa upload</span>
+              <span className="text-xs font-normal opacity-70">
+                {canStreamFile ? 'MP4 / WebM / MKV tanpa upload' : 'Belum didukung Safari iPhone/iPad (tetap bisa nonton)'}
+              </span>
             </button>
             <input
               ref={fileInputRef}
@@ -886,18 +1070,78 @@ export default function NobarPage({ info, onActiveChange }) {
               onChange={onPickFile}
             />
           </div>
+
+          {showLinkBox && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                startLinkSync(linkInput);
+              }}
+              className="rounded-2xl p-3 sm:p-3.5 bg-black/10 border border-[var(--border)] space-y-2.5"
+            >
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  ref={linkInputRef}
+                  type="text"
+                  inputMode="url"
+                  className="field !py-2.5 text-base sm:text-sm flex-1 min-w-0"
+                  placeholder="Tempel link YouTube, Vimeo, .mp4, TikTok, Google Drive…"
+                  value={linkInput}
+                  onChange={(e) => setLinkInput(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  disabled={!linkInput.trim()}
+                  className="btn-warm !py-2.5 !px-5 text-sm shrink-0"
+                >
+                  <Play size={16} className="fill-current" /> Putar Bareng
+                </button>
+              </div>
+              <div className="text-[11px] opacity-80 leading-relaxed space-y-0.5">
+                <div>
+                  <strong className="text-emerald-500">Sinkron penuh (play/pause/detik):</strong> YouTube, Shorts, Vimeo, link langsung <code>.mp4/.webm</code>
+                </div>
+                <div>
+                  <strong className="text-amber-500">Tampil bareng (embed resmi):</strong> TikTok (link panjang <code>/video/...</code>), Google Drive publik, Dailymotion
+                </div>
+              </div>
+            </form>
+          )}
         </div>
       )}
 
-      {/* Player Area (Host atau Viewer) */}
-      {mode !== 'idle' && (
+      {/* Player Area: Mode Link Sync (HP, Tablet, & Laptop — tanpa WebRTC encode) */}
+      {mode === 'link-sync' && linkMedia && (
+        <LinkSyncPlayer
+          media={linkMedia}
+          initialSync={linkInitialSync}
+          isLeader={linkIsLeader}
+          partnerName={partnerName}
+          partnerOnline={partnerOnline}
+          floats={floats}
+          reactions={REACTIONS}
+          isFullscreen={isFullscreen}
+          playerBoxRef={playerBoxRef}
+          syncApiRef={linkSyncApiRef}
+          onSendSync={(payload) => sigRef.current?.sendSignal({ type: 'link_sync', ...payload })}
+          onRequestSync={() => sigRef.current?.sendSignal({ type: 'link_request' })}
+          onSendReact={(em) => sigRef.current?.sendReact(em)}
+          onChangeLink={(url) => startLinkSync(url)}
+          onToggleFullscreen={toggleFullscreen}
+        />
+      )}
+
+      {/* Player Area: WebRTC (Host Share Screen / File atau Viewer) */}
+      {mode !== 'idle' && mode !== 'link-sync' && (
         <div ref={playerBoxRef} className="card !p-3 space-y-3 relative overflow-hidden">
           {/* Status Audio & Koneksi */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-              <span className="badge px-2.5 py-1 rounded-full flex items-center gap-1.5">
-                <Film size={13} />
-                {mode === 'watching' ? `Menonton ${partnerName}` : mode === 'hosting-file' ? fileName : 'Share Screen'}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold min-w-0 max-w-full">
+              <span className="badge px-2.5 py-1 rounded-full flex items-center gap-1.5 max-w-[68vw] sm:max-w-xs">
+                <Film size={13} className="shrink-0" />
+                <span className="truncate">
+                  {mode === 'watching' ? `Menonton ${partnerName}` : mode === 'hosting-file' ? fileName : 'Share Screen'}
+                </span>
               </span>
               {!hasAudio && (
                 <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 flex items-center gap-1">
@@ -986,7 +1230,7 @@ export default function NobarPage({ info, onActiveChange }) {
           {/* Controls Bar: Audio Booster 3x + Limiter (Viewer) + Reaksi */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-1">
             {mode === 'watching' ? (
-              <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-xs">
+              <div className="flex items-center gap-2.5 flex-1 min-w-[160px] w-full sm:w-auto sm:max-w-xs">
                 <button
                   type="button"
                   className="btn-soft !p-2"
@@ -1015,13 +1259,13 @@ export default function NobarPage({ info, onActiveChange }) {
               </div>
             )}
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full pb-0.5">
               {REACTIONS.map((em) => (
                 <button
                   key={em}
                   type="button"
                   onClick={() => sigRef.current?.sendReact(em)}
-                  className="chip !px-2.5 !py-1 text-base hover:scale-110"
+                  className="chip !px-2.5 !py-1 text-base hover:scale-110 shrink-0"
                 >
                   {em}
                 </button>

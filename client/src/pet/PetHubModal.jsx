@@ -172,23 +172,23 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
       <div
-        className={`card w-full ${view === 'outfits' ? 'max-w-lg' : 'max-w-md'} max-h-[92vh] flex flex-col overflow-hidden p-4 sm:p-5 relative transition-all`}
+        className={`card w-full ${view === 'outfits' ? 'sm:max-w-lg' : 'sm:max-w-md'} max-h-[92dvh] rounded-t-3xl rounded-b-none sm:rounded-3xl flex flex-col overflow-hidden p-3.5 sm:p-5 safe-pb sm:pb-5 relative transition-all`}
         style={{ background: 'var(--surface)' }}
       >
         {/* Top Bar: Rekening Bersama + Nama Pet */}
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="badge px-2.5 py-1 rounded-full text-xs font-extrabold flex items-center gap-1" title="Koin Bersama">
-              <Sparkles size={13} /> {pet.coins} Koin
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span className="badge px-2 sm:px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-extrabold flex items-center gap-1" title="Koin Bersama">
+              <Sparkles size={12} /> {pet.coins}<span className="hidden sm:inline"> Koin</span>
             </span>
-            <span className="chip text-xs">Lv.{pet.level}</span>
+            <span className="chip !px-2 sm:!px-3 text-[11px] sm:text-xs">Lv.{pet.level}</span>
           </div>
 
           {editingName ? (
             <form
-              className="flex items-center gap-1"
+              className="flex items-center gap-1 min-w-0"
               onSubmit={(e) => {
                 e.preventDefault();
                 run(async () => {
@@ -198,13 +198,13 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
               }}
             >
               <input
-                className="field !py-1 !px-2 text-xs w-28"
+                className="field !py-1 !px-2 text-xs w-24 sm:w-28 min-w-0"
                 value={nameInput}
                 maxLength={18}
                 onChange={(e) => setNameInput(e.target.value)}
                 autoFocus
               />
-              <button type="submit" className="btn-warm !py-1 !px-2 text-xs">OK</button>
+              <button type="submit" className="btn-warm !py-1 !px-2 text-xs shrink-0">OK</button>
             </form>
           ) : (
             <button
@@ -213,15 +213,15 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                 setNameInput(pet.petName);
                 setEditingName(true);
               }}
-              className="chip text-xs font-extrabold"
+              className="chip text-xs font-extrabold min-w-0 max-w-[125px] sm:max-w-[170px]"
               title="Ubah nama pet"
             >
-              <span>{pet.petName}</span>
-              <Pencil size={11} />
+              <span className="truncate">{pet.petName}</span>
+              <Pencil size={11} className="shrink-0" />
             </button>
           )}
 
-          <button type="button" className="btn-soft !p-1.5" onClick={onClose} aria-label="Tutup">
+          <button type="button" className="btn-soft !p-1.5 shrink-0" onClick={onClose} aria-label="Tutup">
             <X size={18} />
           </button>
         </div>
@@ -330,34 +330,34 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                   const claimed = Boolean(pet.todayClaims?.[q.id] || pet.todayClaims?.[`${q.id}_${mySlot}`]);
                   const locked = q.requiresBothChat && !bothChatted;
                   return (
-                    <div key={q.id} className="chip !rounded-2xl !p-3 w-full justify-between">
-                      <div>
-                        <div className="text-xs font-bold">{q.title}</div>
+                    <div key={q.id} className="chip !rounded-2xl !p-3 w-full justify-between gap-2 text-left">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold leading-snug">{q.title}</div>
                         <div className="text-[11px] opacity-70">{q.reward}</div>
                       </div>
                       <button
                         type="button"
                         disabled={busy || claimed || locked}
                         onClick={() => run(() => actions.claimQuest(q.id))}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${
                           claimed ? 'bg-emerald-500/20 text-emerald-300' : 'btn-warm'
                         }`}
                       >
-                        {claimed ? '✓ Klaim' : locked ? 'Tunggu Berdua' : 'Klaim'}
+                        {claimed ? '✓ Klaim' : locked ? 'Tunggu' : 'Klaim'}
                       </button>
                     </div>
                   );
                 })}
-                <div className="chip !rounded-2xl !p-3 w-full justify-between">
-                  <div>
-                    <div className="text-xs font-bold">Api Kompak (Nyalakan Streak Hari Ini)</div>
+                <div className="chip !rounded-2xl !p-3 w-full justify-between gap-2 text-left">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold leading-snug">Api Kompak (Nyalakan Streak Hari Ini)</div>
                     <div className="text-[11px] opacity-70">+20 Koin • +15 EXP</div>
                   </div>
                   <button
                     type="button"
                     disabled={busy || !bothChatted || Boolean(pet.todayClaims?.duo)}
                     onClick={() => run(() => actions.claimQuest('duo'))}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${
                       pet.todayClaims?.duo ? 'bg-emerald-500/20 text-emerald-300' : 'btn-warm'
                     }`}
                   >
@@ -475,7 +475,7 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
               </div>
 
               {/* Grid: Mode Dimiliki (item individual) vs Mode Toko (kartu model + 10 swatch warna) */}
-              <div className="grid grid-cols-2 gap-2 max-h-72 overflow-y-auto p-1">
+              <div className="grid grid-cols-2 gap-2 max-h-[42dvh] sm:max-h-72 overflow-y-auto p-0.5 sm:p-1">
                 {onlyOwned ? (
                   ownedItemsFiltered.length === 0 ? (
                     <div className="col-span-2 text-center py-8 text-xs opacity-60">
@@ -572,8 +572,8 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                           </div>
                         </div>
 
-                        {/* 10 Swatch warna instan */}
-                        <div className="flex items-center justify-between gap-0.5 px-0.5">
+                        {/* 10 Swatch warna instan (2×5 mudah disentuh di HP, 1 baris di desktop) */}
+                        <div className="grid grid-cols-5 sm:flex sm:items-center sm:justify-between gap-1.5 sm:gap-0.5 justify-items-center px-0.5">
                           {group.items.map((variant) => {
                             const active = variant.id === item.id;
                             const hasVar = ownedSet.has(variant.id);
@@ -583,7 +583,7 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                                 type="button"
                                 onClick={() => pickGroupPalette(group, variant.paletteKey)}
                                 title={`${variant.paletteLabel} (${variant.price} Koin${hasVar ? ' • Dimiliki' : ''})`}
-                                className={`w-3.5 h-3.5 rounded-full transition-transform shrink-0 ${
+                                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 rounded-full transition-transform shrink-0 ${
                                   active
                                     ? 'scale-125 ring-2 ring-white z-10'
                                     : hasVar

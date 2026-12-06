@@ -112,7 +112,7 @@ export default function SettingsModal({
 
   return (
     <motion.div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -125,7 +125,7 @@ export default function SettingsModal({
         initial={{ scale: 0.94, y: 16 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.95, opacity: 0 }}
-        className="card w-full max-w-md max-h-[88vh] flex flex-col p-5 sm:p-6 space-y-4 shadow-2xl rounded-3xl border border-[var(--border)] overflow-hidden font-display"
+        className="card w-full sm:max-w-md max-h-[90dvh] flex flex-col p-4 sm:p-6 safe-pb sm:pb-6 space-y-4 shadow-2xl rounded-t-3xl rounded-b-none sm:rounded-3xl border border-[var(--border)] overflow-hidden font-display"
         style={{ background: 'var(--surface)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -201,10 +201,10 @@ export default function SettingsModal({
                   }}
                   className="space-y-2"
                 >
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
-                      className="field !py-2.5 px-3 text-xs font-bold flex-1 bg-[var(--surface)] border border-[var(--border)] focus:border-accent"
+                      className="field !py-2.5 px-3 text-xs font-bold flex-1 min-w-0 bg-[var(--surface)] border border-[var(--border)] focus:border-accent"
                       value={nameInput}
                       onChange={(e) => {
                         setNameInput(e.target.value);
@@ -259,8 +259,8 @@ export default function SettingsModal({
                   }}
                   className="space-y-2"
                 >
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1 min-w-0">
                       <input
                         type={showPasswordInput ? 'text' : 'password'}
                         className="field !py-2.5 px-3 pr-8 text-xs font-mono w-full bg-[var(--surface)] border border-[var(--border)] focus:border-accent"
@@ -298,7 +298,7 @@ export default function SettingsModal({
                   </p>
                 </form>
                 {onGenerateRecovery && (
-                  <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                  <div className="pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] opacity-75">Kode Pemulihan (jika lupa sandi)</span>
                     <button
                       type="button"
@@ -359,7 +359,7 @@ export default function SettingsModal({
               </div>
 
               {/* Card Sesi / Keluar */}
-              <div className="p-3.5 rounded-2xl border border-red-500/20 bg-red-500/5 flex items-center justify-between">
+              <div className="p-3.5 rounded-2xl border border-red-500/20 bg-red-500/5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-bold text-xs text-red-500">Keluar dari Ruang</p>
                   <p className="text-[10px] opacity-60">
@@ -483,7 +483,7 @@ export default function SettingsModal({
                     ))}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => applyCustom(c2, c1)}
