@@ -11,7 +11,7 @@ process.env.DB_FILE = path.join(tmpDir, 'test.db');
 const { db } = await import('./db.js');
 const { mountCouple } = await import('./couple.js');
 const { mountPetChat } = await import('./petChat.js');
-const { OUTFITS } = await import('../client/src/pet/outfitsCatalog.js');
+const { OUTFITS, OUTFIT_MAP, STYLE_GROUPS } = await import('../client/src/pet/outfitsCatalog.js');
 
 const app = express();
 app.use(express.json());
@@ -67,10 +67,24 @@ test.after(() => {
   try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
 });
 
-test('Outfit Catalog has 200+ unique items', () => {
-  assert.ok(OUTFITS.length >= 200, `Expected 200+ outfits, got ${OUTFITS.length}`);
+test('Outfit Catalog has 1000+ unique items and preserves legacy IDs', () => {
+  assert.ok(OUTFITS.length >= 1000, `Expected 1000+ outfits, got ${OUTFITS.length}`);
+  assert.equal(STYLE_GROUPS.length, 144);
+  assert.equal(OUTFITS.length, 1440);
   const ids = new Set(OUTFITS.map((o) => o.id));
   assert.equal(ids.size, OUTFITS.length);
+  for (const legacyId of [
+    'hat_beanie_rose',
+    'hat_hair_spiky_amber',
+    'face_shades_sky',
+    'body_kimono_violet',
+    'hand_lightsaber_mint',
+    'aura_bluefire_sky',
+  ]) {
+    assert.ok(OUTFIT_MAP.has(legacyId), `Missing legacy outfit ID: ${legacyId}`);
+  }
+  assert.equal(OUTFITS[0].id, 'hat_beanie_rose');
+  assert.equal(OUTFITS[0].price, 40);
 });
 
 test('Chat Streak, Quest Claims, Outfits Buy/Equip & 3x/Month Streak Recovery', async () => {

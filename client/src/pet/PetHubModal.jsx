@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Eye, Flame, Pencil, RotateCcw, Shirt, Sparkles, X } from 'lucide-react';
+import { Eye, Flame, Pencil, RotateCcw, Search, Shirt, Shuffle, Sparkles, X } from 'lucide-react';
 import InteractivePet, { OutfitIcon } from './InteractivePet.jsx';
-import { OUTFIT_MAP, OUTFITS, SLOT_LABELS } from './outfitsCatalog.js';
+import {
+  OUTFIT_MAP,
+  OUTFITS,
+  PALETTES,
+  RARITY_COLOR,
+  SLOT_LABELS,
+  STYLE_GROUPS,
+  VIBE_LABELS,
+} from './outfitsCatalog.js';
 
 const QUESTS = [
   { id: 'chat', title: 'Saling Kirim Pesan Chat Hari Ini', reward: '+25 Koin • +20 EXP', requiresBothChat: true },
@@ -12,23 +20,89 @@ const QUESTS = [
 
 const BADGES = [3, 7, 14, 30, 60, 100];
 
+// Warna tampilan awal yang paling ikonik per model (semua 10 warna tetap bisa dipilih lewat titik swatch)
+const DEFAULT_PALETTE = {
+  hair_sorcerer: 'pearl', angel_wings: 'pearl', kitsune_mask: 'pearl', anime_glint: 'pearl',
+  halo: 'pearl', doctor_cap: 'pearl', doctor_coat: 'pearl', astronaut_suit: 'pearl',
+  astronaut_helm: 'pearl', chef: 'pearl',
+  hair_wolfcut: 'obsidian', hair_curtain: 'obsidian', hair_hime: 'obsidian', hair_samurai: 'obsidian',
+  hair_emo_sweep: 'obsidian', ninja_band: 'obsidian', dark_hood: 'obsidian', blindfold: 'obsidian',
+  tech_mask: 'obsidian', oni_mask: 'obsidian', eyepatch_scar: 'obsidian', y2k_speed: 'obsidian',
+  techwear: 'obsidian', trench_hunter: 'obsidian', mafia_suit: 'obsidian', sorcerer_uniform: 'obsidian',
+  leather: 'obsidian', buster_sword: 'obsidian', scythe: 'obsidian', shadow_dagger: 'obsidian',
+  kunai_chain: 'obsidian', shuriken: 'obsidian', shades: 'obsidian', pirate: 'obsidian', grad: 'obsidian',
+  hair_shonen_flame: 'crimson', samurai_kabuto: 'crimson', oni_horns: 'crimson', crimson_eye: 'crimson',
+  phantom_mask: 'crimson', curse_mark: 'crimson', cloud_cloak: 'crimson', haori_flame: 'crimson',
+  samurai_armor: 'crimson', vampire_coat: 'crimson', katana: 'crimson', katana_dual: 'crimson',
+  flame_blade: 'crimson', double_saber: 'crimson', electric_guitar: 'crimson', inferno: 'crimson',
+  blood_moon: 'crimson', crimson_slash: 'crimson', cape: 'crimson', varsity: 'crimson',
+  straw_hat: 'crimson', rose: 'crimson', dragon_wings: 'crimson',
+  hair_twintail_long: 'cyan', cyber_helm: 'cyan', mecha_ears: 'cyan', headphones: 'cyan',
+  void_eye: 'cyan', cyber_visor: 'cyan', cyber_armor: 'cyan', frost_blade: 'cyan',
+  lightsaber: 'cyan', spirit_orb: 'cyan', controller: 'cyan', bluefire: 'cyan',
+  frost_shards: 'cyan', cyber_hud: 'cyan', spark: 'cyan',
+  hair_super: 'amber', crown: 'amber', valkyrie_crown: 'amber', super_surge: 'amber',
+  floating_swords: 'amber', trident: 'amber', thunder_hammer: 'amber', aviator: 'amber',
+  monocle: 'amber', firefly: 'amber', stars: 'amber', wand: 'amber', lantern: 'amber',
+  wizard: 'royal', knight_helm: 'royal', knight_plate: 'royal', aegis_shield: 'royal',
+  grimoire: 'royal', domain_void: 'royal', shadow_arise: 'royal', magic_circle: 'royal',
+  galaxy_orbit: 'royal', speed_lines: 'royal', denim: 'royal', jersey: 'royal',
+  haori_check: 'mint', scout_cloak: 'mint', scouter: 'mint',
+  hair_spiky: 'obsidian', hair_braid: 'amber', puffer: 'obsidian', bucket_hat: 'obsidian', ushanka: 'crimson',
+};
+
 export default function PetHubModal({ pet, info, actions, onClose }) {
   const [view, setView] = useState('pet'); // 'pet' | 'outfits'
   const [slotTab, setSlotTab] = useState('hat');
+  const [vibeFilter, setVibeFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [onlyOwned, setOnlyOwned] = useState(false);
+  const [selectedPalette, setSelectedPalette] = useState({});
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(pet?.petName || 'Nooki');
   const [previewEquipped, setPreviewEquipped] = useState({});
   const [busy, setBusy] = useState(false);
 
   const ownedSet = useMemo(() => new Set(pet?.ownedItems || []), [pet?.ownedItems]);
-  const filteredOutfits = useMemo(
-    () =>
-      OUTFITS.filter(
-        (o) => o.slot === slotTab && (!onlyOwned || ownedSet.has(o.id))
-      ),
-    [onlyOwned, ownedSet, slotTab]
-  );
+  const query = search.trim().toLowerCase();
+
+  // Jika user mengetik nama warna (mis. "obsidian", "perak"), sorot otomatis warna itu
+  const matchedPaletteKey = useMemo(() => {
+    if (!query) return null;
+    const hit = PALETTES.find((p) => p.label.toLowerCase() === query || p.key === query);
+    return hit ? hit.key : null;
+  }, [query]);
+
+  const filteredGroups = useMemo(() => {
+    const tokens = query ? query.split(/\s+/).filter(Boolean) : [];
+    const list = STYLE_GROUPS.filter((g) => {
+      if (!query && g.slot !== slotTab) return false;
+      if (vibeFilter !== 'all' && g.vibe !== vibeFilter) return false;
+      if (tokens.length > 0 && !tokens.every((t) => g.searchText.includes(t))) return false;
+      return true;
+    });
+    // Urutkan item anime/keren baru di atas saat filter 'all' agar langsung terasa fresh
+    if (vibeFilter === 'all' && !query) {
+      return [...list].sort((a, b) => {
+        const rank = (v) => (v === 'anime' ? 0 : v === 'cool' ? 1 : v === 'street' ? 2 : 3);
+        const diff = rank(a.vibe) - rank(b.vibe);
+        return diff !== 0 ? diff : b.basePrice - a.basePrice;
+      });
+    }
+    return list;
+  }, [query, slotTab, vibeFilter]);
+
+  const ownedItemsFiltered = useMemo(() => {
+    if (!onlyOwned) return [];
+    const tokens = query ? query.split(/\s+/).filter(Boolean) : [];
+    return OUTFITS.filter((o) => {
+      if (!ownedSet.has(o.id)) return false;
+      if (!query && o.slot !== slotTab) return false;
+      if (vibeFilter !== 'all' && o.vibe !== vibeFilter) return false;
+      if (tokens.length > 0 && !tokens.every((t) => o.searchText.includes(t))) return false;
+      return true;
+    });
+  }, [onlyOwned, ownedSet, query, slotTab, vibeFilter]);
 
   if (!pet) return null;
 
@@ -61,10 +135,46 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
     });
   };
 
+  const pickGroupPalette = (group, palKey) => {
+    setSelectedPalette((prev) => ({ ...prev, [group.key]: palKey }));
+    const nextItem = group.items.find((it) => it.paletteKey === palKey) || group.items[0];
+    setPreviewEquipped((prev) => {
+      const cur = prev[group.slot] ? OUTFIT_MAP.get(prev[group.slot]) : null;
+      if (cur && cur.style === group.style) {
+        return { ...prev, [group.slot]: nextItem.id };
+      }
+      return prev;
+    });
+  };
+
+  const randomizePreview = () => {
+    const next = {};
+    for (const slot of ['hat', 'face', 'body', 'hand', 'aura']) {
+      const pool = STYLE_GROUPS.filter(
+        (g) => g.slot === slot && (vibeFilter === 'all' || g.vibe === vibeFilter)
+      );
+      const chosenGroup = pool[Math.floor(Math.random() * pool.length)];
+      if (chosenGroup) {
+        const chosenItem = chosenGroup.items[Math.floor(Math.random() * chosenGroup.items.length)];
+        next[slot] = chosenItem.id;
+      }
+    }
+    setPreviewEquipped(next);
+  };
+
+  const getActiveItemForGroup = (group) => {
+    const preferredKey =
+      selectedPalette[group.key] ||
+      matchedPaletteKey ||
+      DEFAULT_PALETTE[group.style] ||
+      'rose';
+    return group.items.find((it) => it.paletteKey === preferredKey) || group.items[0];
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4">
       <div
-        className="card w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden p-4 sm:p-5 relative"
+        className={`card w-full ${view === 'outfits' ? 'max-w-lg' : 'max-w-md'} max-h-[92vh] flex flex-col overflow-hidden p-4 sm:p-5 relative transition-all`}
         style={{ background: 'var(--surface)' }}
       >
         {/* Top Bar: Rekening Bersama + Nama Pet */}
@@ -117,15 +227,15 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden pr-1 space-y-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pr-1 space-y-3.5">
           {/* Streak Header + Interactive Pet */}
-          <div className="rounded-3xl p-4 bg-black/15 border border-white/10 text-center space-y-2 relative">
+          <div className="rounded-3xl p-3.5 sm:p-4 bg-black/15 border border-white/10 text-center space-y-2 relative">
             <div className="flex items-center justify-between">
               <div className="text-left">
                 <div className="text-[11px] opacity-70 font-semibold">Streak Hari</div>
-                <div className="text-3xl font-black flex items-center gap-1 tabular-nums leading-none">
+                <div className="text-2xl sm:text-3xl font-black flex items-center gap-1 tabular-nums leading-none">
                   <span>{pet.streakDays}</span>
-                  <Flame size={24} className={bothChatted ? 'text-amber-400 fill-amber-400' : 'text-orange-300'} />
+                  <Flame size={22} className={bothChatted ? 'text-amber-400 fill-amber-400' : 'text-orange-300'} />
                 </div>
               </div>
               <div className="text-right text-[11px] font-semibold">
@@ -159,7 +269,7 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
 
             {hasPreview && (
               <div className="flex items-center justify-center gap-2">
-                <span className="text-[11px] font-bold text-amber-300">Mode Preview (belum disimpan)</span>
+                <span className="text-[11px] font-bold text-amber-300">Mode Preview</span>
                 <button
                   type="button"
                   onClick={() => setPreviewEquipped({})}
@@ -179,21 +289,33 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                   className={view === 'outfits' ? 'btn-warm text-xs !py-1.5' : 'btn-soft text-xs !py-1.5'}
                 >
                   <Shirt size={14} />
-                  {view === 'outfits' ? 'Lihat Quest' : `Outfits (${OUTFITS.length})`}
+                  {view === 'outfits' ? 'Lihat Quest' : `Outfits (${OUTFITS.length.toLocaleString('id-ID')})`}
                 </button>
+                {view === 'outfits' && (
+                  <button
+                    type="button"
+                    onClick={randomizePreview}
+                    className="btn-soft text-xs !py-1.5"
+                    title="Coba kombinasi acak"
+                  >
+                    <Shuffle size={13} /> Acak
+                  </button>
+                )}
               </div>
 
-              <div className="space-y-1">
-                <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full bg-accent transition-all duration-300"
-                    style={{ width: `${Math.min(100, pet.growthPoints)}%` }}
-                  />
+              {view === 'pet' && (
+                <div className="space-y-1">
+                  <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-accent transition-all duration-300"
+                      style={{ width: `${Math.min(100, pet.growthPoints)}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] opacity-70 font-semibold">
+                    {pet.growthPoints}/100 EXP • {100 - pet.growthPoints} poin lagi ke Lv.{pet.level + 1}
+                  </div>
                 </div>
-                <div className="text-[11px] opacity-70 font-semibold">
-                  {pet.growthPoints}/100 EXP • {100 - pet.growthPoints} poin lagi ke Lv.{pet.level + 1}
-                </div>
-              </div>
+              )}
             </div>
           </div>
 
@@ -271,17 +393,18 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
             </>
           )}
 
-          {/* View 2: Toko & Lemari Bersama + Tombol Preview */}
+          {/* View 2: Toko & Lemari Bersama (144 Model × 10 Warna = 1.440 Outfit) */}
           {view === 'outfits' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <div className="space-y-2.5">
+              {/* Slot tabs + Dimiliki */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex flex-wrap gap-1">
                   {Object.entries(SLOT_LABELS).map(([k, label]) => (
                     <button
                       key={k}
                       type="button"
                       onClick={() => setSlotTab(k)}
-                      className={`chip !px-2.5 !py-1 text-xs ${slotTab === k ? 'chip-on' : ''}`}
+                      className={`chip !px-2.5 !py-1 text-xs ${slotTab === k && !query ? 'chip-on' : ''}`}
                     >
                       {label}
                     </button>
@@ -292,60 +415,104 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                   onClick={() => setOnlyOwned((v) => !v)}
                   className={`chip !px-2.5 !py-1 text-[11px] ${onlyOwned ? 'chip-on' : ''}`}
                 >
-                  Dimiliki
+                  Dimiliki ({pet.ownedItems?.length || 0})
                 </button>
               </div>
 
-              {pet.equipped?.[slotTab] && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => run(() => actions.equipOutfit(slotTab, null))}
-                  className="btn-soft w-full !py-1.5 text-xs"
-                >
-                  Lepas {SLOT_LABELS[slotTab]} ({OUTFIT_MAP.get(pet.equipped[slotTab])?.name})
-                </button>
-              )}
-
-              <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto p-1">
-                {filteredOutfits.map((item) => {
-                  const owned = ownedSet.has(item.id);
-                  const equipped = pet.equipped?.[item.slot] === item.id;
-                  const isPreviewing = previewEquipped[item.slot] === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`rounded-2xl p-2.5 border flex flex-col justify-between gap-2 ${
-                        isPreviewing
-                          ? 'border-2 border-amber-400 bg-amber-500/10'
-                          : equipped
-                            ? 'border-2 border-[var(--accent)] bg-black/20'
-                            : 'border-[var(--border)] bg-black/10'
-                      }`}
+              {/* Search + Filter tema */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="relative flex-1 min-w-[140px]">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-55 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Cari outfit..."
+                    className="field w-full !pl-7 !pr-7 !py-1.5 text-xs"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-xl bg-black/20 flex items-center justify-center shrink-0">
-                          <OutfitIcon item={item} size={34} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold truncate">{item.name}</div>
-                          <div className="text-[10px] opacity-65">{item.rarity}</div>
-                        </div>
-                      </div>
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {Object.entries(VIBE_LABELS).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setVibeFilter(k)}
+                      className={`chip !px-2 !py-1 text-[11px] ${vibeFilter === k ? 'chip-on' : ''}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => togglePreview(item)}
-                          className={`!p-1.5 rounded-xl text-[11px] font-bold shrink-0 ${
-                            isPreviewing ? 'bg-amber-400 text-zinc-900' : 'btn-soft'
+              {/* Info ringkas + tombol lepas */}
+              <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] opacity-70">
+                <span>
+                  {onlyOwned
+                    ? `${ownedItemsFiltered.length} dimiliki`
+                    : `${filteredGroups.length} model • ${(filteredGroups.length * PALETTES.length).toLocaleString('id-ID')} outfit`}
+                </span>
+                {pet.equipped?.[slotTab] && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => run(() => actions.equipOutfit(slotTab, null))}
+                    className="text-rose-300 font-bold hover:underline truncate max-w-[60%]"
+                  >
+                    Lepas {SLOT_LABELS[slotTab]}
+                  </button>
+                )}
+              </div>
+
+              {/* Grid: Mode Dimiliki (item individual) vs Mode Toko (kartu model + 10 swatch warna) */}
+              <div className="grid grid-cols-2 gap-2 max-h-72 overflow-y-auto p-1">
+                {onlyOwned ? (
+                  ownedItemsFiltered.length === 0 ? (
+                    <div className="col-span-2 text-center py-8 text-xs opacity-60">
+                      Belum ada outfit di filter ini.
+                    </div>
+                  ) : (
+                    ownedItemsFiltered.map((item) => {
+                      const equipped = pet.equipped?.[item.slot] === item.id;
+                      const isPreviewing = previewEquipped[item.slot] === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`rounded-2xl p-2.5 border flex flex-col justify-between gap-2 ${
+                            isPreviewing
+                              ? 'border-2 border-amber-400 bg-amber-500/10'
+                              : equipped
+                                ? 'border-2 border-[var(--accent)] bg-black/20'
+                                : 'border-[var(--border)] bg-black/10'
                           }`}
-                          title="Coba di Pet (Preview)"
                         >
-                          <Eye size={13} />
-                        </button>
-
-                        {owned ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => togglePreview(item)}
+                              className="w-11 h-11 rounded-xl bg-black/25 flex items-center justify-center shrink-0 hover:scale-105 transition"
+                              title="Coba di Pet"
+                            >
+                              <OutfitIcon item={item} size={38} />
+                            </button>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">{item.baseName}</div>
+                              <div className="text-[10px] opacity-75 truncate">{item.paletteLabel}</div>
+                              <div className={`text-[10px] font-bold ${RARITY_COLOR[item.rarity] || 'opacity-65'}`}>
+                                {item.rarity}
+                              </div>
+                            </div>
+                          </div>
                           <button
                             type="button"
                             disabled={busy}
@@ -353,32 +520,131 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
                               setPreviewEquipped({});
                               run(() => actions.equipOutfit(item.slot, equipped ? null : item.id));
                             }}
-                            className={`flex-1 py-1 rounded-xl text-[11px] font-bold ${
+                            className={`w-full py-1 rounded-xl text-[11px] font-bold ${
                               equipped ? 'badge' : 'btn-soft'
                             }`}
                           >
                             {equipped ? 'Dipakai ✓' : 'Pakai'}
                           </button>
-                        ) : (
+                        </div>
+                      );
+                    })
+                  )
+                ) : filteredGroups.length === 0 ? (
+                  <div className="col-span-2 text-center py-8 text-xs opacity-60">
+                    Outfit tidak ditemukan.
+                  </div>
+                ) : (
+                  filteredGroups.map((group) => {
+                    const item = getActiveItemForGroup(group);
+                    const owned = ownedSet.has(item.id);
+                    const equipped = pet.equipped?.[item.slot] === item.id;
+                    const isPreviewing = previewEquipped[item.slot] === item.id;
+                    return (
+                      <div
+                        key={group.key}
+                        className={`rounded-2xl p-2.5 border flex flex-col justify-between gap-2 ${
+                          isPreviewing
+                            ? 'border-2 border-amber-400 bg-amber-500/10'
+                            : equipped
+                              ? 'border-2 border-[var(--accent)] bg-black/20'
+                              : 'border-[var(--border)] bg-black/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            disabled={busy || pet.coins < item.price}
-                            onClick={() => {
-                              setPreviewEquipped({});
-                              run(async () => {
-                                await actions.buyOutfit(item.id, item.price);
-                                await actions.equipOutfit(item.slot, item.id);
-                              });
-                            }}
-                            className="btn-warm flex-1 !py-1 text-[11px]"
+                            onClick={() => togglePreview(item)}
+                            className="w-11 h-11 rounded-xl bg-black/25 flex items-center justify-center shrink-0 hover:scale-105 transition"
+                            title="Klik untuk Preview"
                           >
-                            ✨ {item.price}
+                            <OutfitIcon item={item} size={38} />
                           </button>
-                        )}
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold leading-tight truncate" title={item.name}>
+                              {group.baseName}
+                            </div>
+                            <div className="flex items-center gap-1 text-[10px] mt-0.5">
+                              <span className={`font-bold ${RARITY_COLOR[item.rarity] || ''}`}>{item.rarity}</span>
+                              <span className="opacity-50">•</span>
+                              <span className="opacity-75 truncate">{item.paletteLabel}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 10 Swatch warna instan */}
+                        <div className="flex items-center justify-between gap-0.5 px-0.5">
+                          {group.items.map((variant) => {
+                            const active = variant.id === item.id;
+                            const hasVar = ownedSet.has(variant.id);
+                            return (
+                              <button
+                                key={variant.paletteKey}
+                                type="button"
+                                onClick={() => pickGroupPalette(group, variant.paletteKey)}
+                                title={`${variant.paletteLabel} (${variant.price} Koin${hasVar ? ' • Dimiliki' : ''})`}
+                                className={`w-3.5 h-3.5 rounded-full transition-transform shrink-0 ${
+                                  active
+                                    ? 'scale-125 ring-2 ring-white z-10'
+                                    : hasVar
+                                      ? 'ring-1 ring-emerald-400 opacity-95'
+                                      : 'opacity-70 hover:opacity-100 hover:scale-110'
+                                }`}
+                                style={{
+                                  background: `linear-gradient(135deg, ${variant.color} 60%, ${variant.accent} 100%)`,
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => togglePreview(item)}
+                            className={`!p-1.5 rounded-xl text-[11px] font-bold shrink-0 ${
+                              isPreviewing ? 'bg-amber-400 text-zinc-900' : 'btn-soft'
+                            }`}
+                            title="Coba di Pet (Preview)"
+                          >
+                            <Eye size={13} />
+                          </button>
+
+                          {owned ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setPreviewEquipped({});
+                                run(() => actions.equipOutfit(item.slot, equipped ? null : item.id));
+                              }}
+                              className={`flex-1 py-1 rounded-xl text-[11px] font-bold ${
+                                equipped ? 'badge' : 'btn-soft'
+                              }`}
+                            >
+                              {equipped ? 'Dipakai ✓' : 'Pakai'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy || pet.coins < item.price}
+                              onClick={() => {
+                                setPreviewEquipped({});
+                                run(async () => {
+                                  await actions.buyOutfit(item.id, item.price);
+                                  await actions.equipOutfit(item.slot, item.id);
+                                });
+                              }}
+                              className="btn-warm flex-1 !py-1 text-[11px]"
+                            >
+                              ✨ {item.price}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
@@ -387,3 +653,4 @@ export default function PetHubModal({ pet, info, actions, onClose }) {
     </div>
   );
 }
+
