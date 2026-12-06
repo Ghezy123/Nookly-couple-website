@@ -1,11 +1,14 @@
 import * as THREE from 'three';
-import type { ScrapbookState, ScrapbookPage } from './scrapbookTypes';
+import type { ScrapbookState, ScrapbookPage, ScrapbookElement } from './scrapbookTypes';
 import {
   PW,
   PH,
   drawPageToCanvas,
+  drawElement,
+  drawGutterShadow,
   drawCoverToCanvas,
   drawEndpaperToCanvas,
+  subscribeImageLoad,
 } from './scrapbookRenderer';
 
 export const BOOK = {
@@ -71,13 +74,37 @@ export class ScrapbookEngine {
     resolve: (val: boolean) => void;
   } | null = null;
   private chain = false;
-  private texScale = 1.5;
+  private texScale = 1.4;
   private last = 0;
   private running = true;
+  private paused = false;
   private animId = 0;
+  private pendingRender = false;
+  private shadowsDirty = true;
+  private viewW = 800;
+  private viewH = 600;
+  private lastSceneColor = '';
 
   private texCache = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture }>();
   private dirty = new Set<string>();
+  private readonly MAX_TEX_CACHE = 8;
+
+  // Snapshot 2-lapis saat drag elemen (Canva-style: 1 blit + 1 elemen + tanpa mipmap)
+  private dragSession: {
+    pageId: string;
+    elId: string;
+    side: 'left' | 'right';
+    below: HTMLCanvasElement;
+    above: HTMLCanvasElement | null;
+    pendingEl: ScrapbookElement | null;
+  } | null = null;
+
+  private frameListeners = new Set<() => void>();
+  private unsubImgLoad: (() => void) | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private scratchA = new THREE.Vector3();
+  private scratchB = new THREE.Vector3();
+  private scratchPtr = new THREE.Vector2();
 
   private mode3d = true;
   private editing = false;
@@ -99,18 +126,99 @@ export class ScrapbookEngine {
     this.container = container;
     this.state = state;
     this.cb = cb;
-    this.initWebGL();
-    this.rebuild();
     this.animate = this.animate.bind(this);
     this.onResize = this.onResize.bind(this);
+    this.onVisibilityChange = this.onVisibilityChange.bind(this);
+
+    this.initWebGL();
+    this.rebuild();
+
     window.addEventListener('resize', this.onResize);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
+      this.resizeObserver.observe(this.container);
+    }
+    this.unsubImgLoad = subscribeImageLoad(() => {
+      this.refreshCovers();
+      for (const id of this.texCache.keys()) this.dirty.add(id);
+      this.requestRender();
+    });
+    this.requestRender();
+  }
+
+  public requestRender() {
+    this.pendingRender = true;
+    if (!this.running || this.paused || this.animId || document.hidden) return;
+    if (this.viewW <= 0 || this.viewH <= 0) return;
     this.animId = requestAnimationFrame(this.animate);
   }
 
-  public updateState(newState: ScrapbookState) {
+  public setPaused(p: boolean) {
+    if (this.paused === p) return;
+    this.paused = p;
+    if (p) {
+      if (this.animId) {
+        cancelAnimationFrame(this.animId);
+        this.animId = 0;
+      }
+      this.last = 0;
+    } else {
+      this.onResize();
+      this.requestRender();
+    }
+  }
+
+  public subscribeFrame(cb: () => void): () => void {
+    this.frameListeners.add(cb);
+    return () => {
+      this.frameListeners.delete(cb);
+    };
+  }
+
+  private onVisibilityChange() {
+    if (document.hidden) {
+      if (this.animId) {
+        cancelAnimationFrame(this.animId);
+        this.animId = 0;
+      }
+      this.last = 0;
+    } else {
+      this.requestRender();
+    }
+  }
+
+  /**
+   * Update state secara inkremental (tanpa destroy/rebuild geometri WebGL jika jumlah lembar sama).
+   */
+  public syncState(
+    newState: ScrapbookState,
+    opts?: { pageIds?: string[]; cover?: boolean; allPages?: boolean }
+  ) {
+    const nextL = Math.max(1, Math.floor(newState.pages.length / 2));
     this.state = newState;
-    this.setScene(newState.meta.sceneColor);
-    this.rebuild();
+    if (newState.meta.sceneColor !== this.lastSceneColor) {
+      this.setScene(newState.meta.sceneColor);
+    }
+    if (nextL !== this.L) {
+      this.rebuild();
+      return;
+    }
+    if (opts?.cover) {
+      this.refreshCovers();
+    }
+    if (opts?.allPages) {
+      for (const id of this.texCache.keys()) this.dirty.add(id);
+    } else if (opts?.pageIds?.length) {
+      for (const id of opts.pageIds) {
+        if (this.texCache.has(id)) this.dirty.add(id);
+      }
+    }
+    this.requestRender();
+  }
+
+  public updateState(newState: ScrapbookState) {
+    this.syncState(newState, { cover: true, allPages: true });
   }
 
   public setState(newState: ScrapbookState) {
@@ -120,6 +228,7 @@ export class ScrapbookEngine {
   /** Redraw cover textures tanpa rebuild penuh (untuk edit meta/cover) */
   public invalidateCover() {
     this.refreshCovers();
+    this.requestRender();
   }
 
   private makeTex(canvas: HTMLCanvasElement): THREE.CanvasTexture {
@@ -134,16 +243,25 @@ export class ScrapbookEngine {
   private initWebGL() {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    this.viewW = w;
+    this.viewH = h;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.setSize(w, h);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.container.appendChild(this.renderer.domElement);
 
-    this.texScale = Math.min(2, Math.max(1.2, (window.devicePixelRatio || 1) * 1.1));
+    // 1.15–1.6x tajam di Retina sekaligus ~44% lebih sedikit pixel upload dibanding 2.0x
+    this.texScale = Math.min(1.6, Math.max(1.15, (window.devicePixelRatio || 1) * 0.95));
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.FOV, w / h, 1, 120);
     this.camera.up.set(0, 1, 0);
@@ -152,9 +270,9 @@ export class ScrapbookEngine {
     this.dirLight = new THREE.DirectionalLight(0xfff0dd, 0.42);
     this.dirLight.position.set(-5, 6, 15);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.mapSize.set(512, 512);
     Object.assign(this.dirLight.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 50 });
-    this.dirLight.shadow.bias = -0.0006;
+    this.dirLight.shadow.bias = -0.0008;
     this.scene.add(this.dirLight);
 
     // Meja / background surface
@@ -187,17 +305,29 @@ export class ScrapbookEngine {
 
   public setScene(color: string) {
     if (!this.table) return;
+    this.lastSceneColor = color;
     (this.table.material as THREE.MeshLambertMaterial).color.set(color);
     this.scene.background = new THREE.Color(color);
+    this.requestRender();
   }
 
   private onResize() {
     if (!this.renderer || !this.camera) return;
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    this.viewW = w;
+    this.viewH = h;
+    if (w <= 0 || h <= 0) {
+      if (this.animId) {
+        cancelAnimationFrame(this.animId);
+        this.animId = 0;
+      }
+      return;
+    }
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.requestRender();
   }
 
   private refreshCovers() {
@@ -378,7 +508,7 @@ export class ScrapbookEngine {
         const mf = new THREE.Mesh(gf, lf.frontMat);
         const mb = new THREE.Mesh(gb, lf.backMat);
         mf.frustumCulled = mb.frustumCulled = false;
-        mf.castShadow = true;
+        mf.castShadow = false; // Aktifkan shadow hanya untuk lembar yang teratas / sedang dibalik
 
         root.add(mf, mb);
         Object.assign(lf, { gf, gb, pos, front: mf, back: mb, mats: [lf.frontMat, lf.backMat] });
@@ -392,6 +522,8 @@ export class ScrapbookEngine {
     this.refreshCovers();
     this.assignTextures();
     this.setScene(this.state.meta.sceneColor);
+    this.shadowsDirty = true;
+    this.requestRender();
   }
 
   private leafZ(lf: Leaf) {
@@ -464,40 +596,162 @@ export class ScrapbookEngine {
   private assignTextures() {
     const t = this.turned;
     const need = new Set<number>();
+    const keepIds = new Set<string>();
     for (let off = -2; off <= 3; off++) {
       const idx = 2 * (t - 1) + off;
-      if (idx >= 0 && idx < this.state.pages.length) need.add(idx);
+      if (idx >= 0 && idx < this.state.pages.length) {
+        need.add(idx);
+        keepIds.add(this.state.pages[idx].id);
+      }
     }
     for (const lf of this.leaves) {
       if (lf.type !== 'page') continue;
       const fi = 2 * (lf.i - 1),
         bi = fi + 1;
-      lf.frontMat.map = need.has(fi) ? this.pageTex(fi) : this.blankTex;
-      lf.backMat.map = need.has(bi) ? this.pageTex(bi) : this.blankTex;
-      lf.frontMat.needsUpdate = lf.backMat.needsUpdate = true;
+      const nextF = need.has(fi) ? this.pageTex(fi) : this.blankTex;
+      const nextB = need.has(bi) ? this.pageTex(bi) : this.blankTex;
+      if (lf.frontMat.map !== nextF) {
+        lf.frontMat.map = nextF;
+        lf.frontMat.needsUpdate = true;
+      }
+      if (lf.backMat.map !== nextB) {
+        lf.backMat.map = nextB;
+        lf.backMat.needsUpdate = true;
+      }
+      if (lf.front) {
+        const isActiveShadowLeaf = lf.i === t || lf.i === t - 1 || this.flipping?.lf === lf;
+        lf.front.castShadow = isActiveShadowLeaf;
+      }
     }
+    // Evict LRU texture agar VRAM tidak membengkak pada buku puluhan halaman
+    if (this.texCache.size > this.MAX_TEX_CACHE) {
+      for (const [id, en] of this.texCache) {
+        if (this.texCache.size <= this.MAX_TEX_CACHE) break;
+        if (!keepIds.has(id) && this.dragSession?.pageId !== id) {
+          en.tex.dispose();
+          this.texCache.delete(id);
+        }
+      }
+    }
+    this.shadowsDirty = true;
+  }
+
+  /** Mulai sesi fast-drag Canva-style: bekukan layer bawah & atas menjadi 1 bitmap cached + matikan mipmap sementara */
+  public beginDragLayer(pageId: string, elId: string) {
+    const en = this.texCache.get(pageId);
+    const pageIdx = this.state.pages.findIndex((p) => p.id === pageId);
+    if (!en || pageIdx < 0) return;
+    const page = this.state.pages[pageIdx];
+    const elIdx = page.elements.findIndex((e) => e.id === elId);
+    if (elIdx < 0) return;
+
+    const side: 'left' | 'right' = pageIdx % 2 === 0 ? 'right' : 'left';
+    const cw = en.canvas.width;
+    const ch = en.canvas.height;
+
+    const below = document.createElement('canvas');
+    below.width = cw;
+    below.height = ch;
+    const bctx = below.getContext('2d')!;
+    bctx.setTransform(this.texScale, 0, 0, this.texScale, 0, 0);
+    drawPageToCanvas(bctx, page, side, this.state.assets, this.state.blobs, {
+      includeBg: true,
+      fromIndex: 0,
+      toIndex: elIdx,
+      includeGutter: false,
+    });
+
+    let above: HTMLCanvasElement | null = null;
+    if (elIdx < page.elements.length - 1) {
+      above = document.createElement('canvas');
+      above.width = cw;
+      above.height = ch;
+      const actx = above.getContext('2d')!;
+      actx.setTransform(this.texScale, 0, 0, this.texScale, 0, 0);
+      drawPageToCanvas(actx, page, side, this.state.assets, this.state.blobs, {
+        includeBg: false,
+        fromIndex: elIdx + 1,
+        toIndex: page.elements.length,
+        includeGutter: true,
+      });
+    }
+
+    // Matikan mipmap sementara selama drag agar upload tekstur GPU ~5x lebih cepat
+    en.tex.generateMipmaps = false;
+    en.tex.minFilter = THREE.LinearFilter;
+    en.tex.needsUpdate = true;
+
+    this.dragSession = { pageId, elId, side, below, above, pendingEl: null };
+  }
+
+  /** Update posisi/ukuran/rotasi elemen aktif selama drag (dieksekusi 1× per RAF, <0.5ms) */
+  public updateDragElement(pageId: string, el: ScrapbookElement) {
+    if (this.dragSession && this.dragSession.pageId === pageId && this.dragSession.elId === el.id) {
+      this.dragSession.pendingEl = el;
+      this.requestRender();
+      return;
+    }
+    this.invalidatePage(pageId);
+  }
+
+  /** Selesai drag: kembalikan kualitas penuh (soft shadow + mipmap) */
+  public endDragLayer(pageId: string) {
+    const en = this.texCache.get(pageId);
+    if (en) {
+      en.tex.generateMipmaps = true;
+      en.tex.minFilter = THREE.LinearMipmapLinearFilter;
+    }
+    this.dragSession = null;
+    this.dirty.add(pageId);
+    this.requestRender();
   }
 
   public invalidatePage(id: string) {
+    // Jika halaman yang sedang di-drag diubah oleh partner/panel, batalkan snapshot lama agar konsisten
+    if (this.dragSession && this.dragSession.pageId === id) {
+      this.dragSession = null;
+    }
     this.dirty.add(id);
-    this.flushDirty();
+    this.requestRender();
   }
 
   public invalidateAll() {
+    this.dragSession = null;
     for (const id of this.texCache.keys()) this.dirty.add(id);
-    this.flushDirty();
+    this.requestRender();
   }
 
   public invalidateElement(elId: string) {
     for (const p of this.state.pages) {
       if (p.elements.some((e) => e.id === elId)) {
-        this.dirty.add(p.id);
+        this.invalidatePage(p.id);
         return;
       }
     }
   }
 
   private flushDirty() {
+    // 1. Komposisi cepat Canva-style saat elemen sedang diseret
+    const ds = this.dragSession;
+    if (ds && ds.pendingEl) {
+      const el = ds.pendingEl;
+      ds.pendingEl = null;
+      const en = this.texCache.get(ds.pageId);
+      if (en) {
+        en.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        en.ctx.drawImage(ds.below, 0, 0);
+        en.ctx.setTransform(this.texScale, 0, 0, this.texScale, 0, 0);
+        drawElement(en.ctx, el, this.state.assets, this.state.blobs, { fast: true });
+        if (ds.above) {
+          en.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          en.ctx.drawImage(ds.above, 0, 0);
+        } else {
+          drawGutterShadow(en.ctx, ds.side);
+        }
+        en.tex.needsUpdate = true;
+      }
+    }
+
     if (!this.dirty.size) return;
     for (const id of this.dirty) {
       const en = this.texCache.get(id);
@@ -528,6 +782,9 @@ export class ScrapbookEngine {
         dur,
         resolve,
       };
+      if (lf.front) lf.front.castShadow = true;
+      this.shadowsDirty = true;
+      this.requestRender();
     });
   }
 
@@ -537,6 +794,7 @@ export class ScrapbookEngine {
     const p = Math.max(0, Math.min(1, (now - f.t0) / f.dur));
     const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
     f.lf.theta = f.from + (f.to - f.from) * e;
+    this.shadowsDirty = true;
 
     if (p >= 1) {
       f.lf.theta = f.to;
@@ -594,6 +852,7 @@ export class ScrapbookEngine {
     });
     this.assignTextures();
     this.cb.onTurn && this.cb.onTurn(this.turned);
+    this.requestRender();
   }
 
   public getTurned() {
@@ -607,28 +866,39 @@ export class ScrapbookEngine {
   public setMode3d(v: boolean) {
     this.mode3d = v;
     this.orbit.phi = this.orbit.psi = 0;
+    this.settled = false;
+    this.requestRender();
   }
 
   public setEditing(v: boolean, side?: 'left' | 'right') {
     this.editing = v;
     if (side) this.editSide = side;
+    if (!v && this.dragSession) {
+      this.endDragLayer(this.dragSession.pageId);
+    }
+    this.settled = false;
+    this.requestRender();
   }
 
   public setPointer(x: number, y: number) {
     this.ptr.x = x;
     this.ptr.y = y;
+    this.settled = false;
+    this.requestRender();
   }
 
   public orbitBy(dx: number, dy: number) {
     this.orbit.psi = Math.max(-0.6, Math.min(0.6, this.orbit.psi + dx * 0.005));
     this.orbit.phi = Math.max(-0.4, Math.min(0.45, this.orbit.phi - dy * 0.004));
+    this.settled = false;
+    this.requestRender();
   }
 
   /* --- Camera & Targets --- */
   private targets() {
     const ins = this.cb.insets ? this.cb.insets() : { top: 60, right: 0, bottom: 80 };
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = this.viewW || window.innerWidth;
+    const h = this.viewH || window.innerHeight;
     const availW = Math.max(220, w - ins.right);
     const availH = Math.max(220, h - ins.top - ins.bottom);
 
@@ -681,9 +951,21 @@ export class ScrapbookEngine {
     this.settled =
       !this.flipping &&
       !this.chain &&
-      Math.abs(this.cam.phi - T.phi) < 0.002 &&
-      Math.abs(this.cam.psi - T.psi) < 0.002 &&
-      Math.abs(this.cam.dist - T.dist) < 0.01;
+      Math.abs(this.cam.phi - T.phi) < 0.0015 &&
+      Math.abs(this.cam.psi - T.psi) < 0.0015 &&
+      Math.abs(this.cam.dist - T.dist) < 0.008 &&
+      Math.abs(this.cam.tx - T.tx) < 0.004 &&
+      Math.abs(this.cam.sx - T.sx) < 0.4 &&
+      Math.abs(this.cam.sy - T.sy) < 0.4;
+
+    if (this.settled) {
+      this.cam.phi = T.phi;
+      this.cam.psi = T.psi;
+      this.cam.dist = T.dist;
+      this.cam.tx = T.tx;
+      this.cam.sx = T.sx;
+      this.cam.sy = T.sy;
+    }
 
     const sp = Math.sin(this.cam.phi),
       cp = Math.cos(this.cam.phi);
@@ -698,8 +980,8 @@ export class ScrapbookEngine {
     this.camera.up.set(-ss, cs, 0);
     this.camera.lookAt(this.cam.tx, this.cam.ty, this.cam.tz);
 
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = this.viewW || window.innerWidth;
+    const h = this.viewH || window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.setViewOffset(w, h, this.cam.sx, this.cam.sy, w, h);
     this.camera.updateProjectionMatrix();
@@ -740,17 +1022,42 @@ export class ScrapbookEngine {
   }
 
   private animate(now: number) {
-    if (!this.running) return;
-    this.animId = requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
+    this.animId = 0;
+    if (!this.running || this.paused || document.hidden || this.viewW <= 0 || this.viewH <= 0) {
+      this.last = 0;
+      return;
+    }
+    const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0.016;
     this.last = now;
+    this.pendingRender = false;
 
     this.stepFlip(now);
     this.flushDirty();
     this.updateCamera(dt);
     this.updateBlocksAndSpine();
+
+    if (this.shadowsDirty) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowsDirty = false;
+    }
     this.renderer.render(this.scene, this.camera);
-    this.cb.onFrame && this.cb.onFrame();
+    this.cb.onFrame?.();
+    for (const fn of this.frameListeners) fn();
+
+    // Lanjut loop RAF HANYA jika sedang animasi / kamera belum berhenti / ada tekstur dirty
+    const needMore =
+      !this.settled ||
+      !!this.flipping ||
+      this.chain ||
+      this.dirty.size > 0 ||
+      !!this.dragSession?.pendingEl ||
+      this.pendingRender;
+
+    if (needMore) {
+      this.animId = requestAnimationFrame(this.animate);
+    } else {
+      this.last = 0;
+    }
   }
 
   /* --- Raycasting / Hit Testing --- */
@@ -768,10 +1075,9 @@ export class ScrapbookEngine {
   public raycastPage(cx: number, cy: number) {
     if (this.isBusy() || !this.leaves.length) return null;
     const r = this.renderer.domElement.getBoundingClientRect();
-    this.raycaster.setFromCamera(
-      new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1)),
-      this.camera
-    );
+    if (r.width <= 0 || r.height <= 0) return null;
+    this.scratchPtr.set(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1));
+    this.raycaster.setFromCamera(this.scratchPtr, this.camera);
 
     const rl = this.leaves[this.turned],
       ll = this.leaves[this.turned - 1];
@@ -782,7 +1088,7 @@ export class ScrapbookEngine {
     const hits = this.raycaster.intersectObjects(objs, true);
     if (!hits.length) return null;
 
-    const p = this.group.worldToLocal(hits[0].point.clone());
+    const p = this.group.worldToLocal(this.scratchA.copy(hits[0].point));
     const side: 'left' | 'right' = p.x >= 0 ? 'right' : 'left';
     const x = side === 'right' ? (p.x / BOOK.W) * PW : ((p.x + BOOK.W) / BOOK.W) * PW;
     const y = ((BOOK.H / 2 - p.y) / BOOK.H) * PH;
@@ -804,16 +1110,16 @@ export class ScrapbookEngine {
     const z = side === 'right' ? this.zRight[idx] : this.zLeft[idx];
     const x0 = side === 'right' ? 0 : -BOOK.W;
     const x1 = side === 'right' ? BOOK.W : 0;
-    const a = new THREE.Vector3(x0, BOOK.H / 2, z);
-    const b = new THREE.Vector3(x1, -BOOK.H / 2, z);
+    const a = this.scratchA.set(x0, BOOK.H / 2, z);
+    const b = this.scratchB.set(x1, -BOOK.H / 2, z);
 
     this.group.localToWorld(a);
     this.group.localToWorld(b);
     a.project(this.camera);
     b.project(this.camera);
 
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = this.viewW || window.innerWidth;
+    const h = this.viewH || window.innerHeight;
     const l = (a.x * 0.5 + 0.5) * w;
     const t = (-a.y * 0.5 + 0.5) * h;
     const r = (b.x * 0.5 + 0.5) * w;
@@ -833,9 +1139,22 @@ export class ScrapbookEngine {
 
   public destroy() {
     this.running = false;
-    cancelAnimationFrame(this.animId);
+    if (this.animId) {
+      cancelAnimationFrame(this.animId);
+      this.animId = 0;
+    }
     window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.unsubImgLoad?.();
+    this.unsubImgLoad = null;
+    this.frameListeners.clear();
+    this.dragSession = null;
     this.disposeBook();
+    for (const tex of Object.values(this.coverTextures)) tex.dispose();
+    this.coverTextures = {};
+    this.blankTex?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);

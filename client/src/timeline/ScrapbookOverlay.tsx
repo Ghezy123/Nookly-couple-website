@@ -3,132 +3,193 @@ import type { ScrapbookElement, ScrapbookPage } from './scrapbookTypes';
 import { PW, PH } from './scrapbookRenderer';
 import type { ScrapbookEngine } from './scrapbookEngine';
 
+export interface PartnerFocus {
+  name: string;
+  pageId?: string | null;
+  selectedId?: string | null;
+}
+
 interface ScrapbookOverlayProps {
   engine: ScrapbookEngine | null;
   page: ScrapbookPage | null;
   side: 'left' | 'right';
   selectedId: string | null;
+  partnerFocus?: PartnerFocus | null;
   onSelect: (id: string | null) => void;
+  onDragStart?: (el: ScrapbookElement) => void;
+  onLiveTransform?: (el: ScrapbookElement) => void;
   onChange: (el: ScrapbookElement, isFinished?: boolean) => void;
   onOpenProps: () => void;
 }
+
+const SNAP_DIST = 7;
+const ANGLE_SNAPS = [-180, -135, -90, -45, 0, 45, 90, 135, 180];
 
 export function ScrapbookOverlay({
   engine,
   page,
   side,
   selectedId,
+  partnerFocus,
   onSelect,
+  onDragStart,
+  onLiveTransform,
   onChange,
   onOpenProps,
 }: ScrapbookOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const guideXRef = useRef<HTMLDivElement>(null);
+  const guideYRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLDivElement>(null);
+
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const rectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
 
   const gestureRef = useRef<{
     type: 'move' | 'resize' | 'rotate';
     targetId: string;
     startPage: { x: number; y: number };
     startEl: { x: number; y: number; w: number; h: number; rotation: number };
+    baseEl: ScrapbookElement;
+    liveEl: ScrapbookElement;
+    moved: boolean;
     handle?: number[];
+    snapXs: number[];
+    snapYs: number[];
+    overlayRect: DOMRect;
   } | null>(null);
 
-  const rafIdRef = useRef<number | null>(null);
-  const pendingChangeRef = useRef<{ el: ScrapbookElement; isFinished: boolean } | null>(null);
-
   const selectedEl = page?.elements.find((e) => e.id === selectedId) || null;
+  const partnerEl =
+    partnerFocus && partnerFocus.pageId === page?.id && partnerFocus.selectedId && partnerFocus.selectedId !== selectedId
+      ? page?.elements.find((e) => e.id === partnerFocus.selectedId) || null
+      : null;
 
-  // Cleanup pending RAF on unmount
-  useEffect(() => {
-    return () => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-      }
-    };
-  }, []);
-
-  // Sinkronisasi posisi overlay dengan proyeksi 3D halaman buku
+  // Sinkronisasi posisi overlay hanya saat WebGL benar-benar merender frame baru (tanpa RAF idle!)
   const updateRect = useCallback(() => {
     if (!engine) return;
     const r = engine.getPageRect(side);
-    if (r) {
-      setRect((prev) => {
-        if (!prev || Math.abs(prev.left - r.left) > 1 || Math.abs(prev.width - r.width) > 1) {
-          return r;
-        }
-        return prev;
-      });
+    if (!r || r.width <= 0 || r.height <= 0) return;
+    const prev = rectRef.current;
+    if (
+      !prev ||
+      Math.abs(prev.left - r.left) > 0.5 ||
+      Math.abs(prev.top - r.top) > 0.5 ||
+      Math.abs(prev.width - r.width) > 0.5 ||
+      Math.abs(prev.height - r.height) > 0.5
+    ) {
+      rectRef.current = r;
+      setRect(r);
     }
   }, [engine, side]);
 
   useEffect(() => {
-    let handle = 0;
-    const loop = () => {
-      updateRect();
-      handle = requestAnimationFrame(loop);
-    };
-    handle = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(handle);
-  }, [updateRect]);
+    updateRect();
+    if (!engine) return undefined;
+    const unsub = engine.subscribeFrame(updateRect);
+    engine.requestRender();
+    return unsub;
+  }, [engine, updateRect]);
 
-  // Konversi koordinat mouse/pointer ke koordinat 600x800 kanvas halaman secara presisi
-  const toPageCoords = (e: React.PointerEvent) => {
-    if (!overlayRef.current) return { x: 0, y: 0 };
-    const r = overlayRef.current.getBoundingClientRect();
-    const currentScale = r.width / PW;
-    return {
-      x: (e.clientX - r.left) / currentScale,
-      y: (e.clientY - r.top) / currentScale,
+  const hideGuidesAndHud = () => {
+    if (guideXRef.current) guideXRef.current.style.opacity = '0';
+    if (guideYRef.current) guideYRef.current.style.opacity = '0';
+    if (hudRef.current) hudRef.current.style.opacity = '0';
+  };
+
+  const applyBoxDom = (el: ScrapbookElement, scale: number) => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.style.left = `${(el.x - el.w / 2) * scale}px`;
+    box.style.top = `${(el.y - el.h / 2) * scale}px`;
+    box.style.width = `${el.w * scale}px`;
+    box.style.height = `${el.h * scale}px`;
+    box.style.transform = `rotate(${el.rotation}deg)`;
+  };
+
+  const buildSnapTargets = (targetId: string) => {
+    const snapXs = [PW / 2, 36, PW - 36];
+    const snapYs = [PH / 2, 36, PH - 36];
+    if (page) {
+      for (const other of page.elements) {
+        if (other.id === targetId) continue;
+        snapXs.push(other.x);
+        snapYs.push(other.y);
+      }
+    }
+    return { snapXs, snapYs };
+  };
+
+  const startGesture = (
+    e: React.PointerEvent,
+    type: 'move' | 'resize' | 'rotate',
+    el: ScrapbookElement,
+    handle?: number[]
+  ) => {
+    if (!overlayRef.current) return;
+    const overlayRect = overlayRef.current.getBoundingClientRect();
+    const scale = overlayRect.width / PW || 1;
+    const P = {
+      x: (e.clientX - overlayRect.left) / scale,
+      y: (e.clientY - overlayRect.top) / scale,
     };
+    const { snapXs, snapYs } = buildSnapTargets(el.id);
+    const clone = { ...el };
+    gestureRef.current = {
+      type,
+      targetId: el.id,
+      startPage: P,
+      startEl: { x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation },
+      baseEl: clone,
+      liveEl: { ...el },
+      moved: false,
+      handle,
+      snapXs,
+      snapYs,
+      overlayRect,
+    };
+    onDragStart?.(clone);
+    overlayRef.current.setPointerCapture(e.pointerId);
+    e.preventDefault();
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (!page || !overlayRef.current) return;
-    const P = toPageCoords(e);
     const target = e.target as HTMLElement;
     const handleAttr = target.dataset.handle;
 
-    // 1. Klik pada handle (resize, rotate, atau drag body) dari elemen yang sedang terpilih
+    // 1. Klik handle elemen terpilih
     if (handleAttr && selectedEl) {
-      const startEl = {
-        x: selectedEl.x,
-        y: selectedEl.y,
-        w: selectedEl.w,
-        h: selectedEl.h,
-        rotation: selectedEl.rotation,
-      };
-
       if (handleAttr === 'rot') {
-        gestureRef.current = { type: 'rotate', targetId: selectedEl.id, startPage: P, startEl };
+        startGesture(e, 'rotate', selectedEl);
       } else if (handleAttr === 'move') {
-        gestureRef.current = { type: 'move', targetId: selectedEl.id, startPage: P, startEl };
+        startGesture(e, 'move', selectedEl);
       } else {
-        gestureRef.current = {
-          type: 'resize',
-          targetId: selectedEl.id,
-          startPage: P,
-          startEl,
-          handle: handleAttr.split(',').map(Number),
-        };
+        startGesture(e, 'resize', selectedEl, handleAttr.split(',').map(Number));
       }
-      overlayRef.current.setPointerCapture(e.pointerId);
-      e.preventDefault();
       return;
     }
 
-    // 2. Hit testing: Cari elemen mana yang diklik di halaman
+    // 2. Hit testing elemen di kanvas 600×800
+    const r = overlayRef.current.getBoundingClientRect();
+    const scale = r.width / PW || 1;
+    const P = {
+      x: (e.clientX - r.left) / scale,
+      y: (e.clientY - r.top) / scale,
+    };
+
     const hit = page.elements
       .slice()
       .reverse()
       .find((el) => {
         const rad = (-el.rotation * Math.PI) / 180;
-        const cos = Math.cos(rad),
-          sin = Math.sin(rad);
-        const dx = P.x - el.x,
-          dy = P.y - el.y;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const dx = P.x - el.x;
+        const dy = P.y - el.y;
         const lx = dx * cos - dy * sin;
         const ly = dx * sin + dy * cos;
-        // Berikan padding toleransi sentuh 16px agar mudah diklik
         const hitW = (el.w + 16) / 2;
         const hitH = (el.h + 16) / 2;
         return Math.abs(lx) <= hitW && Math.abs(ly) <= hitH;
@@ -136,53 +197,87 @@ export function ScrapbookOverlay({
 
     if (hit) {
       onSelect(hit.id);
-      gestureRef.current = {
-        type: 'move',
-        targetId: hit.id,
-        startPage: P,
-        startEl: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, rotation: hit.rotation },
-      };
-      overlayRef.current.setPointerCapture(e.pointerId);
-      e.preventDefault();
+      startGesture(e, 'move', hit);
     } else {
       onSelect(null);
       gestureRef.current = null;
+      hideGuidesAndHud();
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     const g = gestureRef.current;
-    if (!g || !page || !overlayRef.current) return;
-    const targetEl = page.elements.find((el) => el.id === g.targetId);
-    if (!targetEl) return;
+    if (!g) return;
 
-    const P = toPageCoords(e);
+    const r = g.overlayRect;
+    const scale = r.width / PW || 1;
+    const P = {
+      x: (e.clientX - r.left) / scale,
+      y: (e.clientY - r.top) / scale,
+    };
+
+    const next = { ...g.baseEl };
+    let snappedX: number | null = null;
+    let snappedY: number | null = null;
+    let hudText = '';
 
     if (g.type === 'move') {
-      targetEl.x = Math.max(0, Math.min(PW, Math.round(g.startEl.x + P.x - g.startPage.x)));
-      targetEl.y = Math.max(0, Math.min(PH, Math.round(g.startEl.y + P.y - g.startPage.y)));
+      let nx = Math.max(0, Math.min(PW, Math.round(g.startEl.x + P.x - g.startPage.x)));
+      let ny = Math.max(0, Math.min(PH, Math.round(g.startEl.y + P.y - g.startPage.y)));
+
+      // Canva Smart Snap Guides (tahan Alt untuk bebas geser tanpa snap)
+      if (!e.altKey) {
+        for (const tx of g.snapXs) {
+          if (Math.abs(nx - tx) <= SNAP_DIST) {
+            nx = tx;
+            snappedX = tx;
+            break;
+          }
+        }
+        for (const ty of g.snapYs) {
+          if (Math.abs(ny - ty) <= SNAP_DIST) {
+            ny = ty;
+            snappedY = ty;
+            break;
+          }
+        }
+      }
+
+      next.x = nx;
+      next.y = ny;
+      hudText = `${nx}, ${ny}`;
     } else if (g.type === 'rotate') {
-      let a = (Math.atan2(P.y - targetEl.y, P.x - targetEl.x) * 180) / Math.PI + 90;
-      if (e.shiftKey) a = Math.round(a / 15) * 15;
+      let a = (Math.atan2(P.y - g.startEl.y, P.x - g.startEl.x) * 180) / Math.PI + 90;
       while (a > 180) a -= 360;
       while (a < -180) a += 360;
-      targetEl.rotation = Math.round(a * 10) / 10;
+      if (e.shiftKey) {
+        a = Math.round(a / 15) * 15;
+      } else if (!e.altKey) {
+        for (const snapDeg of ANGLE_SNAPS) {
+          if (Math.abs(a - snapDeg) <= 3) {
+            a = snapDeg;
+            break;
+          }
+        }
+      }
+      next.rotation = Math.round(a * 10) / 10;
+      hudText = `${next.rotation}°`;
     } else if (g.type === 'resize' && g.handle) {
       const [sx, sy] = g.handle;
       const rad = (g.startEl.rotation * Math.PI) / 180;
-      const cos = Math.cos(-rad),
-        sin = Math.sin(-rad);
-      const dx = P.x - g.startPage.x,
-        dy = P.y - g.startPage.y;
+      const cos = Math.cos(-rad);
+      const sin = Math.sin(-rad);
+      const dx = P.x - g.startPage.x;
+      const dy = P.y - g.startPage.y;
       const lx = dx * cos - dy * sin;
       const ly = dx * sin + dy * cos;
 
-      let nw = g.startEl.w,
-        nh = g.startEl.h;
+      let nw = g.startEl.w;
+      let nh = g.startEl.h;
       if (sx) nw = g.startEl.w + sx * lx;
       if (sy) nh = g.startEl.h + sy * ly;
 
-      if (targetEl.lock && sx && sy) {
+      if (next.lock && sx && sy) {
         const k = Math.max(nw / g.startEl.w, nh / g.startEl.h);
         nw = g.startEl.w * k;
         nh = g.startEl.h * k;
@@ -196,39 +291,67 @@ export function ScrapbookOverlay({
       const wx = cx * Math.cos(rad) - cy * Math.sin(rad);
       const wy = cx * Math.sin(rad) + cy * Math.cos(rad);
 
-      targetEl.w = Math.round(nw);
-      targetEl.h = Math.round(nh);
-      targetEl.x = Math.round(g.startEl.x + wx);
-      targetEl.y = Math.round(g.startEl.y + wy);
+      next.w = Math.round(nw);
+      next.h = Math.round(nh);
+      next.x = Math.round(g.startEl.x + wx);
+      next.y = Math.round(g.startEl.y + wy);
+      hudText = `${next.w} × ${next.h}`;
     }
 
-    // Throttle rendering ke 60 FPS menggunakan requestAnimationFrame agar geser sangat ringan dan mulus
-    pendingChangeRef.current = { el: targetEl, isFinished: false };
-    if (rafIdRef.current === null) {
-      rafIdRef.current = requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        if (pendingChangeRef.current) {
-          onChange(pendingChangeRef.current.el, pendingChangeRef.current.isFinished);
-          pendingChangeRef.current = null;
-        }
-      });
+    if (
+      next.x !== g.liveEl.x ||
+      next.y !== g.liveEl.y ||
+      next.w !== g.liveEl.w ||
+      next.h !== g.liveEl.h ||
+      next.rotation !== g.liveEl.rotation
+    ) {
+      g.moved = true;
+    }
+    g.liveEl = next;
+
+    // 1. Update bounding box & smart guides langsung di DOM (0 React re-render!)
+    applyBoxDom(next, scale);
+    if (guideXRef.current) {
+      if (snappedX !== null) {
+        guideXRef.current.style.left = `${snappedX * scale}px`;
+        guideXRef.current.style.opacity = '1';
+      } else {
+        guideXRef.current.style.opacity = '0';
+      }
+    }
+    if (guideYRef.current) {
+      if (snappedY !== null) {
+        guideYRef.current.style.top = `${snappedY * scale}px`;
+        guideYRef.current.style.opacity = '1';
+      } else {
+        guideYRef.current.style.opacity = '0';
+      }
+    }
+    if (hudRef.current && hudText) {
+      hudRef.current.textContent = hudText;
+      hudRef.current.style.left = `${Math.min(r.width - 36, Math.max(36, next.x * scale))}px`;
+      hudRef.current.style.top = `${Math.max(12, (next.y + next.h / 2) * scale + 10)}px`;
+      hudRef.current.style.opacity = '1';
+    }
+
+    // 2. Update layer snapshot GPU + throttled delta broadcast ke pasangan
+    if (onLiveTransform) {
+      onLiveTransform(next);
+    } else {
+      onChange(next, false);
     }
   };
 
   const handlePointerUp = () => {
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
-    }
-    pendingChangeRef.current = null;
-
-    if (gestureRef.current && page) {
-      const targetEl = page.elements.find((el) => el.id === gestureRef.current!.targetId);
-      if (targetEl) {
-        onChange(targetEl, true); // Simpan history ke storage
-      }
-    }
+    hideGuidesAndHud();
+    const g = gestureRef.current;
     gestureRef.current = null;
+    if (!g) return;
+    if (g.moved) {
+      onChange(g.liveEl, true);
+    } else if (engine && page) {
+      engine.endDragLayer(page.id);
+    }
   };
 
   if (!rect) return null;
@@ -242,7 +365,7 @@ export function ScrapbookOverlay({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onDoubleClick={onOpenProps}
-      className="absolute z-20 cursor-default select-none touch-none"
+      className="absolute z-20 cursor-default select-none touch-none overflow-visible"
       style={{
         left: rect.left,
         top: rect.top,
@@ -250,9 +373,49 @@ export function ScrapbookOverlay({
         height: rect.height,
       }}
     >
+      {/* Smart Snap Guides (Canva-style, di-update langsung via ref) */}
+      <div
+        ref={guideXRef}
+        className="absolute top-0 bottom-0 w-px bg-rose-500 pointer-events-none transition-opacity duration-75"
+        style={{ opacity: 0 }}
+      />
+      <div
+        ref={guideYRef}
+        className="absolute left-0 right-0 h-px bg-rose-500 pointer-events-none transition-opacity duration-75"
+        style={{ opacity: 0 }}
+      />
+
+      {/* Indikator Live HUD saat geser / resize / putar */}
+      <div
+        ref={hudRef}
+        className="absolute -translate-x-1/2 px-2 py-0.5 rounded-md bg-zinc-900/90 text-white text-[10px] font-mono font-bold shadow pointer-events-none whitespace-nowrap z-30"
+        style={{ opacity: 0 }}
+      />
+
+      {/* Indikator elemen yang sedang dipilih / diedit pasangan secara realtime */}
+      {partnerEl && partnerFocus && (
+        <div
+          className="absolute border-2 border-dashed border-emerald-400 rounded-sm pointer-events-none z-10"
+          style={{
+            left: (partnerEl.x - partnerEl.w / 2) * scale,
+            top: (partnerEl.y - partnerEl.h / 2) * scale,
+            width: partnerEl.w * scale,
+            height: partnerEl.h * scale,
+            transform: `rotate(${partnerEl.rotation}deg)`,
+            transformOrigin: 'center center',
+          }}
+        >
+          <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[9px] font-bold whitespace-nowrap shadow">
+            {partnerFocus.name}
+          </span>
+        </div>
+      )}
+
+      {/* Selection Box Elemen Aktif */}
       {selectedEl && (
         <div
-          className="absolute border-2 border-accent rounded-sm pointer-events-auto"
+          ref={boxRef}
+          className="absolute border-2 border-accent rounded-sm pointer-events-auto will-change-transform"
           style={{
             left: (selectedEl.x - selectedEl.w / 2) * scale,
             top: (selectedEl.y - selectedEl.h / 2) * scale,
@@ -262,22 +425,19 @@ export function ScrapbookOverlay({
             transformOrigin: 'center center',
           }}
         >
-          {/* Area tengah untuk drag / pindah elemen */}
           <div
             data-handle="move"
-            className="absolute inset-0 cursor-move bg-accent/5 hover:bg-accent/10 transition"
-            title="Klik & seret untuk memindahkan elemen"
+            className="absolute inset-0 cursor-move bg-accent/5 hover:bg-accent/10 transition-colors"
+            title="Seret untuk pindah (Tahan Alt untuk bebas snap)"
           />
 
-          {/* Rotation Handle di atas */}
           <div
             data-handle="rot"
             className="absolute -top-7 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-accent border-2 border-white shadow-md cursor-grab active:cursor-grabbing flex items-center justify-center z-10"
-            title="Putar elemen (Tahan Shift untuk snap 15°)"
+            title="Putar (Shift: snap 15°)"
           />
           <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-accent pointer-events-none" />
 
-          {/* 8 Resize Handles */}
           {[
             { pos: '-top-1.5 -left-1.5', h: [-1, -1], cur: 'nwse-resize' },
             { pos: '-top-1.5 left-1/2 -translate-x-1/2', h: [0, -1], cur: 'ns-resize' },

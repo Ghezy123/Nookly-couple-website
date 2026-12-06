@@ -63,20 +63,119 @@ export const FRAME_STYLES = [
   { v: 'clean', l: 'Minimalis Bersih' },
 ];
 
-/* --- Image Cache --- */
+/* --- Image Cache + Auto-Redraw Listener --- */
 const imgCache = new Map<string, HTMLImageElement>();
+const imgLoadListeners = new Set<() => void>();
+let imgNotifyScheduled = false;
+
+export function subscribeImageLoad(cb: () => void): () => void {
+  imgLoadListeners.add(cb);
+  return () => {
+    imgLoadListeners.delete(cb);
+  };
+}
+
+function notifyImageLoaded() {
+  if (imgNotifyScheduled) return;
+  imgNotifyScheduled = true;
+  requestAnimationFrame(() => {
+    imgNotifyScheduled = false;
+    for (const cb of imgLoadListeners) cb();
+  });
+}
 
 export function getImage(src?: string | null): HTMLImageElement | null {
   if (!src) return null;
   let img = imgCache.get(src);
-  if (img && img.complete && img.naturalWidth > 0) return img;
-  if (!img) {
-    img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = src;
-    imgCache.set(src, img);
+  if (img) {
+    if (img.complete && img.naturalWidth > 0) return img;
+    return null;
   }
+  if (imgCache.size > 120) {
+    const oldestKey = imgCache.keys().next().value;
+    if (oldestKey) imgCache.delete(oldestKey);
+  }
+  img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  img.onload = () => notifyImageLoaded();
+  img.src = src;
+  imgCache.set(src, img);
   return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+/* --- Pre-rendered Noise & LRU Background Caches --- */
+let paperNoiseCanvas: HTMLCanvasElement | null = null;
+function getPaperNoiseCanvas(): HTMLCanvasElement {
+  if (paperNoiseCanvas) return paperNoiseCanvas;
+  const c = document.createElement('canvas');
+  c.width = PW;
+  c.height = PH;
+  const x = c.getContext('2d');
+  if (x) {
+    const rnd = seededRandom('paper-tex');
+    x.fillStyle = '#7a5a3a';
+    for (let i = 0; i < 700; i++) {
+      x.globalAlpha = 0.03 + rnd() * 0.05;
+      x.fillRect(rnd() * PW, rnd() * PH, 1.5, 1.5);
+    }
+  }
+  paperNoiseCanvas = c;
+  return c;
+}
+
+let clothNoiseCanvas: HTMLCanvasElement | null = null;
+function getClothNoiseCanvas(w: number, h: number): HTMLCanvasElement {
+  if (clothNoiseCanvas && clothNoiseCanvas.width === w && clothNoiseCanvas.height === h) {
+    return clothNoiseCanvas;
+  }
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  const x = c.getContext('2d');
+  if (x) {
+    const rnd = seededRandom('cloth');
+    x.lineWidth = 1;
+    for (let i = 0; i < 400; i++) {
+      const px = rnd() * w;
+      const py = rnd() * h;
+      x.globalAlpha = 0.04 + rnd() * 0.04;
+      x.strokeStyle = i % 2 ? '#000' : '#fff';
+      x.beginPath();
+      x.moveTo(px, py);
+      x.lineTo(px + rnd() * 20 - 10, py + 2);
+      x.stroke();
+    }
+  }
+  clothNoiseCanvas = c;
+  return c;
+}
+
+const bgCache = new Map<string, HTMLCanvasElement>();
+const MAX_BG_CACHE = 12;
+
+export interface DrawOptions {
+  fast?: boolean;
+}
+
+export interface PageDrawOptions extends DrawOptions {
+  fromIndex?: number;
+  toIndex?: number;
+  includeBg?: boolean;
+  includeGutter?: boolean;
+}
+
+function setCardShadow(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  blur: number,
+  offsetY: number,
+  fast?: boolean
+) {
+  if (fast) return;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
+  ctx.shadowOffsetY = offsetY;
 }
 
 /* --- Math & String Utilities --- */
@@ -411,7 +510,12 @@ export function drawBuiltinSticker(
 }
 
 /* --- Element Drawing Functions --- */
-function drawPhoto(ctx: CanvasRenderingContext2D, el: PhotoElement, blobs: Record<string, string>) {
+function drawPhoto(
+  ctx: CanvasRenderingContext2D,
+  el: PhotoElement,
+  blobs: Record<string, string>,
+  fast?: boolean
+) {
   const w = el.w,
     h = el.h,
     x = -w / 2,
@@ -424,9 +528,7 @@ function drawPhoto(ctx: CanvasRenderingContext2D, el: PhotoElement, blobs: Recor
   if (imgs.length > 1) {
     ctx.save();
     ctx.rotate(0.07);
-    ctx.shadowColor = 'rgba(60,40,30,.25)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
+    setCardShadow(ctx, 'rgba(60,40,30,.25)', 8, 3, fast);
     ctx.fillStyle = '#fffdf8';
     rr(ctx, x, y, w, h, 4);
     ctx.fill();
@@ -438,10 +540,14 @@ function drawPhoto(ctx: CanvasRenderingContext2D, el: PhotoElement, blobs: Recor
   let radius = 2;
   let textColor = '#5a4038';
 
+  if (fast) {
+    ctx.fillStyle = 'rgba(60,40,30,.14)';
+    rr(ctx, x + 2, y + 5, w, h, el.frame === 'soft' ? 16 : 4);
+    ctx.fill();
+  }
+
   ctx.save();
-  ctx.shadowColor = 'rgba(60,40,30,.28)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
+  setCardShadow(ctx, 'rgba(60,40,30,.28)', 10, 4, fast);
 
   switch (el.frame) {
     case 'polaroid': {
@@ -530,17 +636,20 @@ function drawPhoto(ctx: CanvasRenderingContext2D, el: PhotoElement, blobs: Recor
   }
 }
 
-function drawLetter(ctx: CanvasRenderingContext2D, el: LetterElement) {
+function drawLetter(ctx: CanvasRenderingContext2D, el: LetterElement, fast?: boolean) {
   const w = el.w,
     h = el.h,
     x = -w / 2,
     y = -h / 2;
   const th = THEMES[el.theme || 'rose'] || THEMES.rose;
 
+  if (fast) {
+    ctx.fillStyle = 'rgba(60,40,30,.14)';
+    rr(ctx, x + 2, y + 5, w, h, 10);
+    ctx.fill();
+  }
   ctx.save();
-  ctx.shadowColor = 'rgba(60,40,30,.25)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
+  setCardShadow(ctx, 'rgba(60,40,30,.25)', 10, 4, fast);
   ctx.fillStyle = th.bg;
   rr(ctx, x, y, w, h, 10);
   ctx.fill();
@@ -607,12 +716,11 @@ function drawSticker(
   ctx: CanvasRenderingContext2D,
   el: StickerElement,
   assets: { id: string; blobId: string }[],
-  blobs: Record<string, string>
+  blobs: Record<string, string>,
+  fast?: boolean
 ) {
   ctx.save();
-  ctx.shadowColor = 'rgba(60,40,30,.25)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 3;
+  setCardShadow(ctx, 'rgba(60,40,30,.25)', 6, 3, fast);
 
   if (el.kind === 'asset') {
     const a = assets.find((s) => s.id === el.assetId);
@@ -629,17 +737,20 @@ function drawSticker(
   ctx.restore();
 }
 
-function drawVoice(ctx: CanvasRenderingContext2D, el: VoiceElement) {
+function drawVoice(ctx: CanvasRenderingContext2D, el: VoiceElement, fast?: boolean) {
   const w = el.w,
     h = el.h,
     x = -w / 2,
     y = -h / 2;
   const th = THEMES[el.theme || 'cream'] || THEMES.cream;
 
+  if (fast) {
+    ctx.fillStyle = 'rgba(60,40,30,.14)';
+    rr(ctx, x + 2, y + 4, w, h, h * 0.28);
+    ctx.fill();
+  }
   ctx.save();
-  ctx.shadowColor = 'rgba(60,40,30,.25)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
+  setCardShadow(ctx, 'rgba(60,40,30,.25)', 10, 4, fast);
   ctx.fillStyle = th.bg;
   rr(ctx, x, y, w, h, h * 0.28);
   ctx.fill();
@@ -681,17 +792,25 @@ function drawVoice(ctx: CanvasRenderingContext2D, el: VoiceElement) {
   ctx.globalAlpha = 1;
 }
 
-function drawLink(ctx: CanvasRenderingContext2D, el: LinkElement, blobs: Record<string, string>) {
+function drawLink(
+  ctx: CanvasRenderingContext2D,
+  el: LinkElement,
+  blobs: Record<string, string>,
+  fast?: boolean
+) {
   const w = el.w,
     h = el.h,
     x = -w / 2,
     y = -h / 2;
   const th = THEMES[el.theme || 'sky'] || THEMES.sky;
 
+  if (fast) {
+    ctx.fillStyle = 'rgba(60,40,30,.14)';
+    rr(ctx, x + 2, y + 4, w, h, 14);
+    ctx.fill();
+  }
   ctx.save();
-  ctx.shadowColor = 'rgba(60,40,30,.25)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
+  setCardShadow(ctx, 'rgba(60,40,30,.25)', 10, 4, fast);
   ctx.fillStyle = th.bg;
   rr(ctx, x, y, w, h, 14);
   ctx.fill();
@@ -736,8 +855,10 @@ export function drawElement(
   ctx: CanvasRenderingContext2D,
   el: ScrapbookElement,
   assets: { id: string; blobId: string }[],
-  blobs: Record<string, string>
+  blobs: Record<string, string>,
+  opts?: DrawOptions
 ) {
+  const fast = opts?.fast;
   ctx.save();
   ctx.translate(el.x, el.y);
   ctx.rotate((el.rotation * Math.PI) / 180);
@@ -745,144 +866,166 @@ export function drawElement(
 
   switch (el.type) {
     case 'photo':
-      drawPhoto(ctx, el as PhotoElement, blobs);
+      drawPhoto(ctx, el as PhotoElement, blobs, fast);
       break;
     case 'letter':
-      drawLetter(ctx, el as LetterElement);
+      drawLetter(ctx, el as LetterElement, fast);
       break;
     case 'text':
       drawText(ctx, el as TextElement);
       break;
     case 'sticker':
-      drawSticker(ctx, el as StickerElement, assets, blobs);
+      drawSticker(ctx, el as StickerElement, assets, blobs, fast);
       break;
     case 'voice':
-      drawVoice(ctx, el as VoiceElement);
+      drawVoice(ctx, el as VoiceElement, fast);
       break;
     case 'link':
-      drawLink(ctx, el as LinkElement, blobs);
+      drawLink(ctx, el as LinkElement, blobs, fast);
       break;
   }
 
   ctx.restore();
 }
 
-/* --- Background, Patterns & Frames --- */
+/* --- Background, Patterns & Frames (Cached) --- */
 export function drawBackground(
   ctx: CanvasRenderingContext2D,
   bg: PageBackground,
   blobs: Record<string, string>
 ) {
-  ctx.save();
+  const bgSrc = bg.type === 'image' && bg.imageId ? (blobs[bg.imageId] || bg.imageId) : null;
+  const loadedImg = bgSrc ? getImage(bgSrc) : null;
+  const cacheKey = `${bg.type}|${bg.color}|${bg.color2 || ''}|${bg.gradient || ''}|${bg.pattern}|${bg.patternColor}|${bg.frame}|${bg.frameColor}|${bg.imageId || ''}|${bg.imageDim || 0}|${loadedImg ? 1 : 0}`;
+
+  const cached = bgCache.get(cacheKey);
+  if (cached) {
+    // Refresh posisi LRU
+    bgCache.delete(cacheKey);
+    bgCache.set(cacheKey, cached);
+    ctx.drawImage(cached, 0, 0, PW, PH);
+    return;
+  }
+
+  const off = document.createElement('canvas');
+  off.width = PW;
+  off.height = PH;
+  const octx = off.getContext('2d');
+  if (!octx) return;
+
+  octx.save();
   if (bg.type === 'gradient' && bg.color2) {
     let g: CanvasGradient;
     if (bg.gradient === 'vertical') {
-      g = ctx.createLinearGradient(0, 0, 0, PH);
+      g = octx.createLinearGradient(0, 0, 0, PH);
     } else if (bg.gradient === 'radial') {
-      g = ctx.createRadialGradient(PW / 2, PH / 2, 60, PW / 2, PH / 2, PH * 0.7);
+      g = octx.createRadialGradient(PW / 2, PH / 2, 60, PW / 2, PH / 2, PH * 0.7);
     } else {
-      g = ctx.createLinearGradient(0, 0, PW, PH);
+      g = octx.createLinearGradient(0, 0, PW, PH);
     }
     g.addColorStop(0, bg.color);
     g.addColorStop(1, bg.color2);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, PW, PH);
-  } else if (bg.type === 'image' && bg.imageId) {
-    const im = getImage(blobs[bg.imageId] || bg.imageId);
-    if (im) {
-      drawImgCover(ctx, im, 0, 0, PW, PH);
-      if (bg.imageDim > 0) {
-        ctx.fillStyle = `rgba(255,255,255,${bg.imageDim})`;
-        ctx.fillRect(0, 0, PW, PH);
-      }
-    } else {
-      ctx.fillStyle = bg.color || '#fbf3e4';
-      ctx.fillRect(0, 0, PW, PH);
+    octx.fillStyle = g;
+    octx.fillRect(0, 0, PW, PH);
+  } else if (bg.type === 'image' && loadedImg) {
+    drawImgCover(octx, loadedImg, 0, 0, PW, PH);
+    if (bg.imageDim > 0) {
+      octx.fillStyle = `rgba(255,255,255,${bg.imageDim})`;
+      octx.fillRect(0, 0, PW, PH);
     }
   } else {
-    ctx.fillStyle = bg.color || '#fbf3e4';
-    ctx.fillRect(0, 0, PW, PH);
+    octx.fillStyle = bg.color || '#fbf3e4';
+    octx.fillRect(0, 0, PW, PH);
   }
 
-  // Pola
+  // Pola (paper pakai offscreen cache 1× drawImage!)
   if (bg.pattern === 'polka') {
-    ctx.fillStyle = bg.patternColor;
-    ctx.globalAlpha = 0.55;
+    octx.fillStyle = bg.patternColor;
+    octx.globalAlpha = 0.55;
+    octx.beginPath();
     for (let r = 0, y = 22; y < PH + 22; y += 38, r++) {
-      for (let x = (r % 2 ? 22 : 0); x < PW + 44; x += 44) {
-        ctx.beginPath();
-        ctx.arc(x, y, 5, 0, 7);
-        ctx.fill();
+      for (let x = r % 2 ? 22 : 0; x < PW + 44; x += 44) {
+        octx.moveTo(x + 5, y);
+        octx.arc(x, y, 5, 0, Math.PI * 2);
       }
     }
-    ctx.globalAlpha = 1;
+    octx.fill();
+    octx.globalAlpha = 1;
   } else if (bg.pattern === 'grid') {
-    ctx.strokeStyle = bg.patternColor;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 1;
+    octx.strokeStyle = bg.patternColor;
+    octx.globalAlpha = 0.45;
+    octx.lineWidth = 1;
+    octx.beginPath();
     for (let x = 0; x <= PW; x += 30) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, PH);
-      ctx.stroke();
+      octx.moveTo(x, 0);
+      octx.lineTo(x, PH);
     }
     for (let y = 0; y <= PH; y += 30) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(PW, y);
-      ctx.stroke();
+      octx.moveTo(0, y);
+      octx.lineTo(PW, y);
     }
-    ctx.globalAlpha = 1;
+    octx.stroke();
+    octx.globalAlpha = 1;
   } else if (bg.pattern === 'lined') {
-    ctx.strokeStyle = bg.patternColor;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 1.2;
+    octx.strokeStyle = bg.patternColor;
+    octx.globalAlpha = 0.6;
+    octx.lineWidth = 1.2;
+    octx.beginPath();
     for (let y = 96; y < PH; y += 34) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(PW, y);
-      ctx.stroke();
+      octx.moveTo(0, y);
+      octx.lineTo(PW, y);
     }
-    ctx.globalAlpha = 1;
+    octx.stroke();
+    octx.globalAlpha = 1;
   } else if (bg.pattern === 'paper') {
-    const rnd = seededRandom('paper-tex');
-    ctx.fillStyle = '#7a5a3a';
-    for (let i = 0; i < 700; i++) {
-      ctx.globalAlpha = 0.03 + rnd() * 0.05;
-      ctx.fillRect(rnd() * PW, rnd() * PH, 1.5, 1.5);
-    }
-    ctx.globalAlpha = 1;
+    octx.drawImage(getPaperNoiseCanvas(), 0, 0);
   }
 
   // Bingkai
   if (bg.frame === 'lace') {
     const c = bg.frameColor || '#fff';
-    ctx.fillStyle = c;
-    ctx.fillRect(0, 0, PW, 12);
-    ctx.fillRect(0, PH - 12, PW, 12);
-    ctx.fillRect(0, 0, 12, PH);
-    ctx.fillRect(PW - 12, 0, 12, PH);
+    octx.fillStyle = c;
+    octx.fillRect(0, 0, PW, 12);
+    octx.fillRect(0, PH - 12, PW, 12);
+    octx.fillRect(0, 0, 12, PH);
+    octx.fillRect(PW - 12, 0, 12, PH);
+    octx.beginPath();
     for (let x = 12; x < PW; x += 22) {
-      ctx.beginPath();
-      ctx.arc(x, 12, 8, 0, 7);
-      ctx.arc(x, PH - 12, 8, 0, 7);
-      ctx.fill();
+      octx.moveTo(x + 8, 12);
+      octx.arc(x, 12, 8, 0, Math.PI * 2);
+      octx.moveTo(x + 8, PH - 12);
+      octx.arc(x, PH - 12, 8, 0, Math.PI * 2);
     }
     for (let y = 12; y < PH; y += 22) {
-      ctx.beginPath();
-      ctx.arc(12, y, 8, 0, 7);
-      ctx.arc(PW - 12, y, 8, 0, 7);
-      ctx.fill();
+      octx.moveTo(20, y);
+      octx.arc(12, y, 8, 0, Math.PI * 2);
+      octx.moveTo(PW - 4, y);
+      octx.arc(PW - 12, y, 8, 0, Math.PI * 2);
     }
+    octx.fill();
   } else if (bg.frame === 'stitch') {
-    ctx.strokeStyle = bg.frameColor || '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 6]);
-    rr(ctx, 16, 16, PW - 32, PH - 32, 8);
-    ctx.stroke();
+    octx.strokeStyle = bg.frameColor || '#ffffff';
+    octx.lineWidth = 2;
+    octx.setLineDash([8, 6]);
+    rr(octx, 16, 16, PW - 32, PH - 32, 8);
+    octx.stroke();
   }
+  octx.restore();
 
-  ctx.restore();
+  if (bgCache.size >= MAX_BG_CACHE) {
+    const oldest = bgCache.keys().next().value;
+    if (oldest) bgCache.delete(oldest);
+  }
+  bgCache.set(cacheKey, off);
+  ctx.drawImage(off, 0, 0, PW, PH);
+}
+
+export function drawGutterShadow(ctx: CanvasRenderingContext2D, side: 'left' | 'right') {
+  const g = ctx.createLinearGradient(side === 'right' ? 0 : PW - 80, 0, side === 'right' ? 80 : PW, 0);
+  g.addColorStop(side === 'right' ? 0 : 1, 'rgba(0,0,0,0.18)');
+  g.addColorStop(side === 'right' ? 1 : 0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(side === 'right' ? 0 : PW - 80, 0, 80, PH);
 }
 
 export function drawPageToCanvas(
@@ -890,18 +1033,23 @@ export function drawPageToCanvas(
   page: ScrapbookPage,
   side: 'left' | 'right',
   assets: { id: string; blobId: string }[],
-  blobs: Record<string, string>
+  blobs: Record<string, string>,
+  opts?: PageDrawOptions
 ) {
-  drawBackground(ctx, page.background, blobs);
-  for (const el of page.elements) {
-    drawElement(ctx, el, assets, blobs);
+  const includeBg = opts?.includeBg !== false;
+  const includeGutter = opts?.includeGutter !== false;
+  const from = opts?.fromIndex ?? 0;
+  const to = opts?.toIndex ?? page.elements.length;
+
+  if (includeBg) {
+    drawBackground(ctx, page.background, blobs);
   }
-  // Gutter shadow di lipatan buku tengah
-  const g = ctx.createLinearGradient(side === 'right' ? 0 : PW - 80, 0, side === 'right' ? 80 : PW, 0);
-  g.addColorStop(side === 'right' ? 0 : 1, 'rgba(0,0,0,0.18)');
-  g.addColorStop(side === 'right' ? 1 : 0, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(side === 'right' ? 0 : PW - 80, 0, 80, PH);
+  for (let i = from; i < to && i < page.elements.length; i++) {
+    drawElement(ctx, page.elements[i], assets, blobs, opts);
+  }
+  if (includeGutter) {
+    drawGutterShadow(ctx, side);
+  }
 }
 
 export function drawCoverToCanvas(
@@ -931,20 +1079,8 @@ export function drawCoverToCanvas(
     ctx.fillStyle = meta.coverColor;
     ctx.fillRect(0, 0, w, h);
 
-    // Efek tekstur kain (hanya jika tidak ada foto)
-    const rnd = seededRandom('cloth');
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 400; i++) {
-      const x = rnd() * w,
-        y = rnd() * h;
-      ctx.globalAlpha = 0.04 + rnd() * 0.04;
-      ctx.strokeStyle = i % 2 ? '#000' : '#fff';
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + rnd() * 20 - 10, y + 2);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
+    // Efek tekstur kain (cached offscreen canvas)
+    ctx.drawImage(getClothNoiseCanvas(w, h), 0, 0, w, h);
   }
 
   // Garis emas tepi sampul

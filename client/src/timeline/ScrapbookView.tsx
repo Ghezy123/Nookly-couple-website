@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,10 +9,6 @@ import {
   Edit3,
   Plus,
   BookOpen,
-  Sparkles,
-  Layers,
-  ArrowLeft,
-  Music,
   Palette,
   X,
   Upload,
@@ -21,6 +17,7 @@ import type {
   ScrapbookState,
   ScrapbookPage,
   ScrapbookElement,
+  ScrapbookMeta,
   UserId,
   PhotoElement,
   LetterElement,
@@ -29,7 +26,7 @@ import type {
 import { ScrapbookEngine } from './scrapbookEngine';
 import { PW, PH } from './scrapbookRenderer';
 import { createSeedScrapbook } from './scrapbookSeed';
-import { ScrapbookOverlay } from './ScrapbookOverlay';
+import { ScrapbookOverlay, type PartnerFocus } from './ScrapbookOverlay';
 import { ScrapbookEditorPanel } from './ScrapbookEditorPanel';
 import {
   LetterModal,
@@ -49,20 +46,60 @@ import { supabase } from '../supabase';
 interface ScrapbookViewProps {
   currentUser: UserId;
   memories: Memory[];
+  roomCode?: string;
+  myName?: string;
+  partnerName?: string;
+  active?: boolean;
   onAddMemoryToTimeline?: (input: MemoryInput) => void;
 }
 
 const STORAGE_KEY = 'couplehub_scrapbook_state_v1';
+const BLOB_CHUNK_SIZE = 96_000;
+
+/** Snapshot ringan tanpa base64 `blobs` (~5KB vs 4MB) agar Undo/Redo instan <1ms */
+function snapshotLite(s: ScrapbookState): string {
+  return JSON.stringify({ meta: s.meta, pages: s.pages, assets: s.assets });
+}
+
+/** Kumpulkan ID blob yang direferensikan sebuah halaman/meta untuk deteksi blob yang belum datang */
+function collectMissingBlobs(
+  blobs: Record<string, string>,
+  pages: ScrapbookPage[],
+  meta?: ScrapbookMeta
+): string[] {
+  const missing: string[] = [];
+  const check = (id?: string) => {
+    if (!id || id.startsWith('data:') || id.startsWith('http://') || id.startsWith('https://')) return;
+    if (!blobs[id]) missing.push(id);
+  };
+  if (meta?.coverImageBlobId) check(meta.coverImageBlobId);
+  for (const p of pages) {
+    if (p.background?.type === 'image') check(p.background.imageId);
+    for (const el of p.elements) {
+      if (el.type === 'photo') {
+        for (const ph of (el as PhotoElement).photos || []) check(ph);
+      } else if (el.type === 'link') {
+        check((el as LinkElement).thumbBlobId);
+      }
+    }
+  }
+  return missing;
+}
 
 export function ScrapbookView({
   currentUser,
   memories,
+  roomCode,
+  myName,
+  partnerName = 'Pasangan',
+  active = true,
   onAddMemoryToTimeline,
 }: ScrapbookViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ScrapbookEngine | null>(null);
+  const clientIdRef = useRef<string>(`sb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
 
-  // Load state from localStorage or seed
+  // Load state dari localStorage atau seed
   const [state, setState] = useState<ScrapbookState>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -72,6 +109,8 @@ export function ScrapbookView({
     }
     return createSeedScrapbook();
   });
+  const stateRef = useRef<ScrapbookState>(state);
+  stateRef.current = state;
 
   const [turned, setTurned] = useState(state.ui?.turned || 0);
   const [mode3d, setMode3d] = useState(state.ui?.mode3d !== false);
@@ -81,15 +120,36 @@ export function ScrapbookView({
   const [editingCover, setEditingCover] = useState(false);
   const coverImgInputRef = useRef<HTMLInputElement>(null);
 
-  // Status Sinkronisasi Realtime
-  const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
-  const [partnerNotice, setPartnerNotice] = useState<string | null>(null);
-  const saveTimeoutRef = useRef<any>(null);
-  const channelRef = useRef<any>(null);
-  const isRemoteUpdateRef = useRef(false);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const editingCoverRef = useRef(editingCover);
+  editingCoverRef.current = editingCover;
 
-  // History stack for Undo / Redo
-  const historyRef = useRef<string[]>([JSON.stringify(state)]);
+  // Status sinkronisasi realtime & presence pasangan
+  const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
+  const [partnerOnline, setPartnerOnline] = useState(false);
+  const [partnerFocus, setPartnerFocus] = useState<PartnerFocus | null>(null);
+  const [historyMeta, setHistoryMeta] = useState({ idx: 0, len: 1 });
+
+  const channelRef = useRef<any>(null);
+  const localSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingInFlightRef = useRef(false);
+  const dirtyAfterSaveRef = useRef(false);
+  const propCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const metaCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const missingBlobTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveThrottleRef = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; pending: { pageId: string; el: ScrapbookElement } | null }>({
+    last: 0,
+    timer: null,
+    pending: null,
+  });
+  const incomingChunksRef = useRef<Map<string, { total: number; parts: string[]; count: number }>>(new Map());
+  const remoteReactSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quotaWarnedRef = useRef(false);
+
+  // History stack ringan (tanpa base64 blobs!)
+  const historyRef = useRef<string[]>([snapshotLite(state)]);
   const historyIdxRef = useRef(0);
   const clipboardRef = useRef<ScrapbookElement | null>(null);
 
@@ -100,8 +160,212 @@ export function ScrapbookView({
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const mediaPickCallbackRef = useRef<((url: string) => void) | null>(null);
 
-  // Audio Context for synthetic tune / melody
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Target page for editor
+  const L = Math.floor(state.pages.length / 2);
+  const editPageIndex =
+    editSide === 'right'
+      ? turned >= 1 && turned <= L
+        ? 2 * turned - 2
+        : -1
+      : turned >= 2 && turned - 1 <= L
+      ? 2 * turned - 3
+      : -1;
+  const editPage = editPageIndex >= 0 && editPageIndex < state.pages.length ? state.pages[editPageIndex] : null;
+  const editPageRef = useRef<ScrapbookPage | null>(editPage);
+  editPageRef.current = editPage;
+
+  // Debounced localStorage save (di luar hot path drag/ketik)
+  const scheduleLocalSave = useCallback((target?: ScrapbookState) => {
+    if (localSaveTimerRef.current) clearTimeout(localSaveTimerRef.current);
+    localSaveTimerRef.current = setTimeout(() => {
+      localSaveTimerRef.current = null;
+      const s = target || stateRef.current;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+      } catch {
+        if (!quotaWarnedRef.current) {
+          quotaWarnedRef.current = true;
+          console.warn('localStorage scrapbook penuh — data tetap aman tersimpan di cloud Supabase.');
+        }
+      }
+    }, 900);
+  }, []);
+
+  // Serialized debounced cloud save (mencegah request lama menimpa edit terbaru)
+  const flushCloudSave = useCallback(async () => {
+    if (savingInFlightRef.current) {
+      dirtyAfterSaveRef.current = true;
+      return;
+    }
+    savingInFlightRef.current = true;
+    dirtyAfterSaveRef.current = false;
+    setSyncStatus('saving');
+    try {
+      await api.saveScrapbook(stateRef.current);
+      if (!dirtyAfterSaveRef.current) {
+        setSyncStatus('synced');
+      }
+    } catch (err) {
+      console.warn('Gagal sinkron cloud:', err);
+      setSyncStatus('offline');
+    } finally {
+      savingInFlightRef.current = false;
+      if (dirtyAfterSaveRef.current) {
+        void flushCloudSave();
+      }
+    }
+  }, []);
+
+  const scheduleCloudSave = useCallback(() => {
+    if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+    setSyncStatus('saving');
+    cloudSaveTimerRef.current = setTimeout(() => {
+      cloudSaveTimerRef.current = null;
+      void flushCloudSave();
+    }, 850);
+  }, [flushCloudSave]);
+
+  // --- Helper Delta Broadcast (<1 KB per edit, sub-50ms Canva-style!) ---
+  const broadcastBlobs = useCallback((newBlobs?: Record<string, string>) => {
+    const ch = channelRef.current;
+    if (!ch || !newBlobs) return;
+    let delay = 0;
+    for (const [blobId, data] of Object.entries(newBlobs)) {
+      if (!data) continue;
+      const total = Math.max(1, Math.ceil(data.length / BLOB_CHUNK_SIZE));
+      for (let idx = 0; idx < total; idx++) {
+        const chunk = data.slice(idx * BLOB_CHUNK_SIZE, (idx + 1) * BLOB_CHUNK_SIZE);
+        const send = () => {
+          channelRef.current?.send({
+            type: 'broadcast',
+            event: 'blob_chunk',
+            payload: { sender: clientIdRef.current, blobId, idx, total, data: chunk },
+          });
+        };
+        if (delay === 0) send();
+        else setTimeout(send, delay);
+        delay += 60;
+      }
+    }
+  }, []);
+
+  const broadcastElLive = useCallback((pageId: string, el: ScrapbookElement) => {
+    const ch = channelRef.current;
+    if (!ch) return;
+    const now = performance.now();
+    const lt = liveThrottleRef.current;
+    const sendNow = (pid: string, target: ScrapbookElement) => {
+      lt.last = performance.now();
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'el_live',
+        payload: { sender: clientIdRef.current, pageId: pid, el: target },
+      });
+    };
+    if (now - lt.last >= 50) {
+      if (lt.timer) {
+        clearTimeout(lt.timer);
+        lt.timer = null;
+      }
+      lt.pending = null;
+      sendNow(pageId, el);
+    } else {
+      lt.pending = { pageId, el };
+      if (!lt.timer) {
+        lt.timer = setTimeout(() => {
+          lt.timer = null;
+          if (lt.pending) {
+            const p = lt.pending;
+            lt.pending = null;
+            sendNow(p.pageId, p.el);
+          }
+        }, Math.max(16, 50 - (now - lt.last)));
+      }
+    }
+  }, []);
+
+  const broadcastPagePatch = useCallback(
+    (page: ScrapbookPage, newBlobs?: Record<string, string>) => {
+      broadcastBlobs(newBlobs);
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'page_patch',
+        payload: { sender: clientIdRef.current, page },
+      });
+    },
+    [broadcastBlobs]
+  );
+
+  const broadcastMetaPatch = useCallback(
+    (meta: ScrapbookMeta, newBlobs?: Record<string, string>) => {
+      broadcastBlobs(newBlobs);
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'meta_patch',
+        payload: { sender: clientIdRef.current, meta },
+      });
+    },
+    [broadcastBlobs]
+  );
+
+  const broadcastStructurePatch = useCallback((s: ScrapbookState) => {
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'structure_patch',
+      payload: { sender: clientIdRef.current, meta: s.meta, pages: s.pages, assets: s.assets },
+    });
+  }, []);
+
+  const scheduleMissingBlobFetch = useCallback(() => {
+    if (missingBlobTimerRef.current) return;
+    missingBlobTimerRef.current = setTimeout(async () => {
+      missingBlobTimerRef.current = null;
+      const cur = stateRef.current;
+      const missing = collectMissingBlobs(cur.blobs, cur.pages, cur.meta);
+      if (!missing.length) return;
+      try {
+        const cloud = await api.getScrapbook();
+        if (cloud?.state?.blobs) {
+          const mergedBlobs = { ...cloud.state.blobs, ...stateRef.current.blobs };
+          const next = { ...stateRef.current, blobs: mergedBlobs };
+          stateRef.current = next;
+          setState(next);
+          engineRef.current?.syncState(next, { cover: true, allPages: true });
+          scheduleLocalSave(next);
+        }
+      } catch {
+        /* ignore offline fallback */
+      }
+    }, 1500);
+  }, [scheduleLocalSave]);
+
+  const recordHistory = useCallback((s: ScrapbookState) => {
+    const snap = snapshotLite(s);
+    const cur = historyRef.current;
+    if (cur[historyIdxRef.current] === snap) return;
+    const next = cur.slice(0, historyIdxRef.current + 1);
+    next.push(snap);
+    if (next.length > 40) next.shift();
+    historyRef.current = next;
+    historyIdxRef.current = next.length - 1;
+    setHistoryMeta({ idx: historyIdxRef.current, len: next.length });
+  }, []);
+
+  // Cleanup timers saat unmount
+  useEffect(() => {
+    return () => {
+      if (localSaveTimerRef.current) clearTimeout(localSaveTimerRef.current);
+      if (cloudSaveTimerRef.current) {
+        clearTimeout(cloudSaveTimerRef.current);
+        void api.saveScrapbook(stateRef.current).catch(() => {});
+      }
+      if (propCommitTimerRef.current) clearTimeout(propCommitTimerRef.current);
+      if (metaCommitTimerRef.current) clearTimeout(metaCommitTimerRef.current);
+      if (missingBlobTimerRef.current) clearTimeout(missingBlobTimerRef.current);
+      if (liveThrottleRef.current.timer) clearTimeout(liveThrottleRef.current.timer);
+      if (remoteReactSyncTimerRef.current) clearTimeout(remoteReactSyncTimerRef.current);
+    };
+  }, []);
 
   // 1. Muat Buku dari Supabase saat pertama kali dibuka
   useEffect(() => {
@@ -110,15 +374,13 @@ export function ScrapbookView({
       try {
         const cloud = await api.getScrapbook();
         if (mounted && cloud && cloud.state) {
+          stateRef.current = cloud.state;
           setState(cloud.state);
-          if (engineRef.current) {
-            engineRef.current.updateState(cloud.state);
-          }
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(cloud.state));
-          } catch {}
-          historyRef.current = [JSON.stringify(cloud.state)];
+          engineRef.current?.syncState(cloud.state, { cover: true, allPages: true });
+          scheduleLocalSave(cloud.state);
+          historyRef.current = [snapshotLite(cloud.state)];
           historyIdxRef.current = 0;
+          setHistoryMeta({ idx: 0, len: 1 });
           setSyncStatus('synced');
         }
       } catch (err) {
@@ -126,164 +388,261 @@ export function ScrapbookView({
         setSyncStatus('offline');
       }
     }
-    loadCloudBook();
+    void loadCloudBook();
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [scheduleLocalSave]);
 
-  // 2. Realtime Listener: Langsung sinkronkan saat pasangan mengedit buku (Canva-style)
+  // 2. Realtime Channel terisolasi per pasangan (Delta Broadcast + Presence)
   useEffect(() => {
-    if (!supabase) return;
-
-    const channel = supabase.channel('nookly-scrapbook-collab', {
-      config: { broadcast: { self: false } },
+    if (!supabase) return undefined;
+    const chName = roomCode ? `nookly-scrapbook-${roomCode}` : 'nookly-scrapbook-collab';
+    const channel = supabase.channel(chName, {
+      config: {
+        broadcast: { self: false },
+        presence: { key: clientIdRef.current },
+      },
     });
 
+    const syncPresence = () => {
+      const ps = channel.presenceState() as Record<string, any[]>;
+      let found: PartnerFocus | null = null;
+      let online = false;
+      for (const [key, list] of Object.entries(ps)) {
+        if (key === clientIdRef.current) continue;
+        const entry = list?.[0];
+        if (entry) {
+          online = true;
+          found = {
+            name: entry.name || partnerName,
+            pageId: entry.pageId ?? null,
+            selectedId: entry.selectedId ?? null,
+          };
+          break;
+        }
+      }
+      setPartnerOnline(online);
+      setPartnerFocus(found);
+    };
+
     channel
-      .on('broadcast', { event: 'book_change' }, ({ payload }) => {
-        if (payload && payload.state) {
-          if (payload.sender && currentUser && payload.sender === currentUser) return;
-          isRemoteUpdateRef.current = true;
-          setState(payload.state);
-          if (engineRef.current) {
-            engineRef.current.updateState(payload.state);
+      .on('presence', { event: 'sync' }, syncPresence)
+      .on('presence', { event: 'join' }, syncPresence)
+      .on('presence', { event: 'leave' }, syncPresence)
+      .on('broadcast', { event: 'blob_chunk' }, ({ payload }) => {
+        if (!payload || payload.sender === clientIdRef.current) return;
+        const { blobId, idx, total, data } = payload as {
+          blobId: string;
+          idx: number;
+          total: number;
+          data: string;
+        };
+        if (!blobId || typeof data !== 'string') return;
+        let fullData: string | null = null;
+        if (total <= 1) {
+          fullData = data;
+        } else {
+          let entry = incomingChunksRef.current.get(blobId);
+          if (!entry || entry.total !== total) {
+            entry = { total, parts: new Array(total).fill(''), count: 0 };
+            incomingChunksRef.current.set(blobId, entry);
           }
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload.state));
-          } catch {}
-          setPartnerNotice(`✨ Buku diperbarui oleh pasangan!`);
-          setTimeout(() => setPartnerNotice(null), 3500);
-          setTimeout(() => {
-            isRemoteUpdateRef.current = false;
-          }, 300);
+          if (!entry.parts[idx]) {
+            entry.parts[idx] = data;
+            entry.count++;
+          }
+          if (entry.count >= entry.total) {
+            fullData = entry.parts.join('');
+            incomingChunksRef.current.delete(blobId);
+          }
+        }
+        if (fullData) {
+          const next: ScrapbookState = {
+            ...stateRef.current,
+            blobs: { ...stateRef.current.blobs, [blobId]: fullData },
+          };
+          stateRef.current = next;
+          setState(next);
+          const isCover = next.meta.coverImageBlobId === blobId;
+          engineRef.current?.syncState(next, { cover: isCover, allPages: !isCover });
+          scheduleLocalSave(next);
         }
       })
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'scrapbooks' },
-        (payload: any) => {
-          if (payload?.new?.state) {
-            const newState = typeof payload.new.state === 'string'
-              ? JSON.parse(payload.new.state)
-              : payload.new.state;
-            isRemoteUpdateRef.current = true;
-            setState(newState);
-            if (engineRef.current) {
-              engineRef.current.updateState(newState);
-            }
-            try {
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(newState));
-            } catch {}
-            setPartnerNotice(`✨ Buku diperbarui oleh pasangan!`);
-            setTimeout(() => setPartnerNotice(null), 3500);
-            setTimeout(() => {
-              isRemoteUpdateRef.current = false;
-            }, 300);
-          }
+      .on('broadcast', { event: 'el_live' }, ({ payload }) => {
+        if (!payload || payload.sender === clientIdRef.current) return;
+        const { pageId, el } = payload as { pageId: string; el: ScrapbookElement };
+        if (!pageId || !el?.id) return;
+        const cur = stateRef.current;
+        const nextPages = cur.pages.map((p) =>
+          p.id === pageId ? { ...p, elements: p.elements.map((it) => (it.id === el.id ? el : it)) } : p
+        );
+        const next: ScrapbookState = { ...cur, pages: nextPages };
+        stateRef.current = next;
+        engineRef.current?.setState(next);
+        engineRef.current?.invalidatePage(pageId);
+
+        if (!remoteReactSyncTimerRef.current) {
+          remoteReactSyncTimerRef.current = setTimeout(() => {
+            remoteReactSyncTimerRef.current = null;
+            setState(stateRef.current);
+          }, 90);
         }
-      )
-      .subscribe();
+      })
+      .on('broadcast', { event: 'page_patch' }, ({ payload }) => {
+        if (!payload || payload.sender === clientIdRef.current || !payload.page) return;
+        const incomingPage = payload.page as ScrapbookPage;
+        const cur = stateRef.current;
+        const next: ScrapbookState = {
+          ...cur,
+          pages: cur.pages.map((p) => (p.id === incomingPage.id ? incomingPage : p)),
+        };
+        stateRef.current = next;
+        setState(next);
+        engineRef.current?.syncState(next, { pageIds: [incomingPage.id] });
+        scheduleLocalSave(next);
+        if (collectMissingBlobs(next.blobs, [incomingPage]).length > 0) {
+          scheduleMissingBlobFetch();
+        }
+      })
+      .on('broadcast', { event: 'meta_patch' }, ({ payload }) => {
+        if (!payload || payload.sender === clientIdRef.current || !payload.meta) return;
+        const incomingMeta = payload.meta as ScrapbookMeta;
+        const next: ScrapbookState = { ...stateRef.current, meta: incomingMeta };
+        stateRef.current = next;
+        setState(next);
+        engineRef.current?.syncState(next, { cover: true });
+        scheduleLocalSave(next);
+        if (collectMissingBlobs(next.blobs, [], incomingMeta).length > 0) {
+          scheduleMissingBlobFetch();
+        }
+      })
+      .on('broadcast', { event: 'structure_patch' }, ({ payload }) => {
+        if (!payload || payload.sender === clientIdRef.current || !payload.pages) return;
+        const next: ScrapbookState = {
+          ...stateRef.current,
+          meta: payload.meta || stateRef.current.meta,
+          pages: payload.pages,
+          assets: payload.assets || stateRef.current.assets,
+        };
+        stateRef.current = next;
+        setState(next);
+        engineRef.current?.syncState(next, { cover: true, allPages: true });
+        scheduleLocalSave(next);
+        if (collectMissingBlobs(next.blobs, next.pages, next.meta).length > 0) {
+          scheduleMissingBlobFetch();
+        }
+      })
+      .subscribe((status: string) => {
+        if (status === 'SUBSCRIBED') {
+          void channel.track({
+            clientId: clientIdRef.current,
+            name: myName || `User ${currentUser}`,
+            editing: editingRef.current,
+            pageId: editPageRef.current?.id ?? null,
+            selectedId: null,
+          });
+        }
+      });
 
     channelRef.current = channel;
-
     return () => {
       supabase?.removeChannel(channel);
       channelRef.current = null;
+      setPartnerOnline(false);
+      setPartnerFocus(null);
     };
-  }, [currentUser]);
+  }, [currentUser, myName, partnerName, roomCode, scheduleLocalSave, scheduleMissingBlobFetch]);
 
-  // Save to localStorage + Debounced Save to Supabase Cloud + Realtime Broadcast
-  const saveState = useCallback(
-    (newState: ScrapbookState) => {
-      setState(newState);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newState));
-      } catch (e) {
-        console.warn('Quota penyimpanan penuh', e);
-      }
-
-      // Jangan broadcast balik jika update berasal dari pasangan
-      if (isRemoteUpdateRef.current) return;
-
-      // 1. Broadcast instan ke pasangan (sub-second Canva live feel)
-      if (channelRef.current) {
-        channelRef.current.send({
-          type: 'broadcast',
-          event: 'book_change',
-          payload: {
-            sender: currentUser,
-            state: newState,
-            timestamp: Date.now(),
-          },
-        });
-      }
-
-      // 2. Debounced save ke Postgres Supabase
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-      setSyncStatus('saving');
-
-      saveTimeoutRef.current = setTimeout(async () => {
-        try {
-          await api.saveScrapbook(newState);
-          setSyncStatus('synced');
-        } catch (err) {
-          console.warn('Gagal sinkron cloud:', err);
-          setSyncStatus('offline');
-        }
-      }, 700);
-    },
-    [currentUser]
-  );
-
-  const pushHistory = useCallback(
-    (newState: ScrapbookState) => {
-      const s = JSON.stringify(newState);
-      const cur = historyRef.current.slice(0, historyIdxRef.current + 1);
-      cur.push(s);
-      if (cur.length > 30) cur.shift();
-      historyRef.current = cur;
-      historyIdxRef.current = cur.length - 1;
-      saveState(newState);
-    },
-    [saveState]
-  );
-
-  const handleUndo = () => {
-    if (historyIdxRef.current > 0) {
-      historyIdxRef.current--;
-      const restored = JSON.parse(historyRef.current[historyIdxRef.current]);
-      setState(restored);
-      engineRef.current?.updateState(restored);
-    }
-  };
-
-  const handleRedo = () => {
-    if (historyIdxRef.current < historyRef.current.length - 1) {
-      historyIdxRef.current++;
-      const restored = JSON.parse(historyRef.current[historyIdxRef.current]);
-      setState(restored);
-      engineRef.current?.updateState(restored);
-    }
-  };
-
-  // Inisialisasi Three.js Engine
+  // Update presence saat pindah halaman edit / pilih elemen
   useEffect(() => {
-    if (!containerRef.current) return;
+    const ch = channelRef.current;
+    if (!ch) return;
+    ch.track({
+      clientId: clientIdRef.current,
+      name: myName || `User ${currentUser}`,
+      editing,
+      pageId: editing ? editPage?.id ?? null : null,
+      selectedId: editing ? selectedId : null,
+    }).catch(() => {});
+  }, [currentUser, editPage?.id, editing, myName, selectedId]);
 
-    const eng = new ScrapbookEngine(containerRef.current, state, {
+  const commitPageChange = useCallback(
+    (newState: ScrapbookState, updatedPage: ScrapbookPage, newBlobs?: Record<string, string>) => {
+      stateRef.current = newState;
+      setState(newState);
+      engineRef.current?.setState(newState);
+      engineRef.current?.invalidatePage(updatedPage.id);
+      recordHistory(newState);
+      broadcastPagePatch(updatedPage, newBlobs);
+      scheduleLocalSave(newState);
+      scheduleCloudSave();
+    },
+    [broadcastPagePatch, recordHistory, scheduleCloudSave, scheduleLocalSave]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (historyIdxRef.current <= 0) return;
+    historyIdxRef.current--;
+    const parsed = JSON.parse(historyRef.current[historyIdxRef.current]);
+    const restored: ScrapbookState = {
+      ...stateRef.current,
+      meta: parsed.meta,
+      pages: parsed.pages,
+      assets: parsed.assets,
+    };
+    stateRef.current = restored;
+    setState(restored);
+    setHistoryMeta({ idx: historyIdxRef.current, len: historyRef.current.length });
+    engineRef.current?.syncState(restored, { cover: true, allPages: true });
+    broadcastStructurePatch(restored);
+    scheduleLocalSave(restored);
+    scheduleCloudSave();
+  }, [broadcastStructurePatch, scheduleCloudSave, scheduleLocalSave]);
+
+  const handleRedo = useCallback(() => {
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    historyIdxRef.current++;
+    const parsed = JSON.parse(historyRef.current[historyIdxRef.current]);
+    const restored: ScrapbookState = {
+      ...stateRef.current,
+      meta: parsed.meta,
+      pages: parsed.pages,
+      assets: parsed.assets,
+    };
+    stateRef.current = restored;
+    setState(restored);
+    setHistoryMeta({ idx: historyIdxRef.current, len: historyRef.current.length });
+    engineRef.current?.syncState(restored, { cover: true, allPages: true });
+    broadcastStructurePatch(restored);
+    scheduleLocalSave(restored);
+    scheduleCloudSave();
+  }, [broadcastStructurePatch, scheduleCloudSave, scheduleLocalSave]);
+
+  // Inisialisasi Three.js Engine (dengan Canva desktop insets agar halaman tidak ketutup panel editor)
+  useEffect(() => {
+    if (!containerRef.current) return undefined;
+
+    const eng = new ScrapbookEngine(containerRef.current, stateRef.current, {
       onTurn: (t) => {
         setTurned(t);
-        setState((prev) => ({
-          ...prev,
-          ui: { ...prev.ui, turned: t },
-        }));
+        setState((prev) => {
+          const next = { ...prev, ui: { ...prev.ui, turned: t } };
+          stateRef.current = next;
+          return next;
+        });
+      },
+      insets: () => {
+        const vw = window.innerWidth;
+        const right = editingRef.current && vw >= 1024 ? 388 : editingCoverRef.current && vw >= 768 ? 284 : 0;
+        return { top: 64, right, bottom: 72 };
       },
     });
 
     engineRef.current = eng;
-    eng.setTurned(state.ui?.turned || 0);
+    eng.setTurned(stateRef.current.ui?.turned || 0);
     eng.setMode3d(mode3d);
+    eng.setPaused(!active);
 
     return () => {
       eng.destroy();
@@ -291,42 +650,54 @@ export function ScrapbookView({
     };
   }, []);
 
-  // Update engine properties when state changes
+  // Jeda WebGL sepenuhnya saat pindah ke tab lain (Home/Chat/Nobar)
   useEffect(() => {
-    if (!engineRef.current) return;
-    engineRef.current.setMode3d(mode3d);
+    engineRef.current?.setPaused(!active);
+  }, [active]);
+
+  useEffect(() => {
+    engineRef.current?.setMode3d(mode3d);
   }, [mode3d]);
 
   useEffect(() => {
-    if (!engineRef.current) return;
-    engineRef.current.setEditing(editing, editSide);
+    engineRef.current?.setEditing(editing, editSide);
   }, [editing, editSide]);
 
-  // Click on 3D book canvas
+  useEffect(() => {
+    engineRef.current?.requestRender();
+  }, [editingCover]);
+
+  // Pointer drag untuk orbit 3D (abaikan klik tepat sesudah orbit)
+  const dragRef = useRef<{ id: number; lx: number; ly: number; moved: boolean } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
   const handleStageClick = (e: React.MouseEvent) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     if (editing || !engineRef.current) return;
     const hit = engineRef.current.raycastPage(e.clientX, e.clientY);
     if (!hit) return;
 
     if (hit.cover) {
-      if (hit.cover === 'front') engineRef.current.next();
-      else engineRef.current.prev();
+      if (hit.cover === 'front') void engineRef.current.next();
+      else void engineRef.current.prev();
       return;
     }
 
     if (hit.pageIndex >= 0) {
-      const page = state.pages[hit.pageIndex];
+      const page = stateRef.current.pages[hit.pageIndex];
       if (page) {
-        // Cari elemen yang kena klik
         const el = page.elements
           .slice()
           .reverse()
           .find((item) => {
             const rad = (-item.rotation * Math.PI) / 180;
-            const cos = Math.cos(rad),
-              sin = Math.sin(rad);
-            const dx = hit.x - item.x,
-              dy = hit.y - item.y;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            const dx = hit.x - item.x;
+            const dy = hit.y - item.y;
             const lx = dx * cos - dy * sin;
             const ly = dx * sin + dy * cos;
             return Math.abs(lx) <= item.w / 2 && Math.abs(ly) <= item.h / 2;
@@ -337,24 +708,19 @@ export function ScrapbookView({
           else if (el.type === 'photo') setActivePhoto(el as PhotoElement);
           else if (el.type === 'link') setActiveLink(el as LinkElement);
           else if (el.type === 'voice') {
-            // Putar audio sintetis / file
             alert(`🎙 Memutar catatan suara: "${(el as any).title}"`);
           }
           return;
         }
       }
 
-      // Klik tepi halaman untuk membalik
       if (hit.side === 'right' && hit.x > 500) {
-        engineRef.current.next();
+        void engineRef.current.next();
       } else if (hit.side === 'left' && hit.x < 100) {
-        engineRef.current.prev();
+        void engineRef.current.prev();
       }
     }
   };
-
-  // Pointer drag to orbit 3D view
-  const dragRef = useRef<{ id: number; lx: number; ly: number; moved: boolean } | null>(null);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (editing) return;
@@ -366,188 +732,233 @@ export function ScrapbookView({
     if (!dragRef.current || !mode3d || !engineRef.current || editing) return;
     const dx = e.clientX - dragRef.current.lx;
     const dy = e.clientY - dragRef.current.ly;
-    if (Math.hypot(dx, dy) > 3) dragRef.current.moved = true;
+    if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
     engineRef.current.orbitBy(dx, dy);
     dragRef.current.lx = e.clientX;
     dragRef.current.ly = e.clientY;
   };
 
   const handlePointerUp = () => {
+    if (dragRef.current?.moved) {
+      suppressNextClickRef.current = true;
+    }
     dragRef.current = null;
   };
 
-  // Target page for editor (reactive to turned & editSide)
-  const L = Math.floor(state.pages.length / 2);
-  const editPageIndex =
-    editSide === 'right'
-      ? turned >= 1 && turned <= L
-        ? 2 * turned - 2
-        : -1
-      : turned >= 2 && turned - 1 <= L
-      ? 2 * turned - 3
-      : -1;
-  const editPage = editPageIndex >= 0 && editPageIndex < state.pages.length ? state.pages[editPageIndex] : null;
+  // Drag layer Canva-style (0 React re-render selama drag!)
+  const handleOverlayDragStart = useCallback((el: ScrapbookElement) => {
+    const pg = editPageRef.current;
+    if (!pg) return;
+    engineRef.current?.beginDragLayer(pg.id, el.id);
+  }, []);
+
+  const handleOverlayLiveTransform = useCallback(
+    (el: ScrapbookElement) => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      engineRef.current?.updateDragElement(pg.id, el);
+      broadcastElLive(pg.id, el);
+    },
+    [broadcastElLive]
+  );
 
   // Add Element to Page
-  const handleAddElement = (
-    type: ScrapbookElement['type'],
-    extra: Partial<ScrapbookElement> = {},
-    newBlobs?: Record<string, string>
-  ) => {
-    if (!editPage) return;
-    const defaultSizes: Record<string, [number, number]> = {
-      photo: [300, 360],
-      letter: [360, 250],
-      voice: [340, 70],
-      link: [360, 120],
-      text: [300, 80],
-      sticker: [100, 100],
-    };
-    const [defW, defH] = defaultSizes[type] || [120, 120];
+  const handleAddElement = useCallback(
+    (
+      type: ScrapbookElement['type'],
+      extra: Partial<ScrapbookElement> = {},
+      newBlobs?: Record<string, string>
+    ) => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      const defaultSizes: Record<string, [number, number]> = {
+        photo: [300, 360],
+        letter: [360, 250],
+        voice: [340, 70],
+        link: [360, 120],
+        text: [300, 80],
+        sticker: [100, 100],
+      };
+      const [defW, defH] = defaultSizes[type] || [120, 120];
 
-    const newEl: ScrapbookElement = {
-      id: `el_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      type,
-      x: 300,
-      y: 400,
-      w: extra.w || defW,
-      h: extra.h || defH,
-      rotation: extra.rotation ?? Math.round((Math.random() * 6 - 3) * 10) / 10,
-      opacity: extra.opacity ?? 1,
-      lock: extra.lock ?? true,
-      createdBy: currentUser,
-      updatedBy: currentUser,
-      ...extra,
-    } as any;
+      const newEl: ScrapbookElement = {
+        id: `el_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type,
+        x: 300,
+        y: 400,
+        w: extra.w || defW,
+        h: extra.h || defH,
+        rotation: extra.rotation ?? Math.round((Math.random() * 6 - 3) * 10) / 10,
+        opacity: extra.opacity ?? 1,
+        lock: extra.lock ?? true,
+        createdBy: currentUser,
+        updatedBy: currentUser,
+        ...extra,
+      } as ScrapbookElement;
 
-    const updatedPages = state.pages.map((p) =>
-      p.id === editPage.id ? { ...p, elements: [...p.elements, newEl] } : p
-    );
-    const newState: ScrapbookState = {
-      ...state,
-      blobs: newBlobs ? { ...state.blobs, ...newBlobs } : state.blobs,
-      pages: updatedPages,
-    };
-    pushHistory(newState);
-    if (engineRef.current) {
-      engineRef.current.setState(newState);
-      engineRef.current.invalidatePage(editPage.id);
-    }
-    setSelectedId(newEl.id);
-  };
+      const cur = stateRef.current;
+      const updatedPage: ScrapbookPage = { ...pg, updatedBy: currentUser, elements: [...pg.elements, newEl] };
+      const newState: ScrapbookState = {
+        ...cur,
+        blobs: newBlobs ? { ...cur.blobs, ...newBlobs } : cur.blobs,
+        pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+      };
+      commitPageChange(newState, updatedPage, newBlobs);
+      setSelectedId(newEl.id);
+    },
+    [commitPageChange, currentUser]
+  );
 
-  // Update Element (smooth live drag + persist on finish)
-  const handleUpdateElement = (updatedEl: ScrapbookElement, isFinished = false) => {
-    if (!editPage) return;
-    const updatedPages = state.pages.map((p) =>
-      p.id === editPage.id
-        ? {
-            ...p,
-            elements: p.elements.map((e) => (e.id === updatedEl.id ? updatedEl : e)),
+  // Update Element (instant delta broadcast + auto-debounced save untuk ketik/slider!)
+  const handleUpdateElement = useCallback(
+    (updatedEl: ScrapbookElement, isFinished = false) => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      const cur = stateRef.current;
+      const updatedPage: ScrapbookPage = {
+        ...pg,
+        updatedBy: currentUser,
+        elements: pg.elements.map((e) => (e.id === updatedEl.id ? updatedEl : e)),
+      };
+      const newState: ScrapbookState = {
+        ...cur,
+        pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+      };
+
+      if (isFinished) {
+        if (propCommitTimerRef.current) {
+          clearTimeout(propCommitTimerRef.current);
+          propCommitTimerRef.current = null;
+        }
+        stateRef.current = newState;
+        setState(newState);
+        engineRef.current?.setState(newState);
+        engineRef.current?.endDragLayer(pg.id);
+        recordHistory(newState);
+        broadcastPagePatch(updatedPage);
+        scheduleLocalSave(newState);
+        scheduleCloudSave();
+      } else {
+        stateRef.current = newState;
+        setState(newState);
+        engineRef.current?.setState(newState);
+        engineRef.current?.invalidatePage(pg.id);
+        broadcastElLive(pg.id, updatedEl);
+        if (propCommitTimerRef.current) clearTimeout(propCommitTimerRef.current);
+        propCommitTimerRef.current = setTimeout(() => {
+          propCommitTimerRef.current = null;
+          const latest = stateRef.current;
+          const latestPg = latest.pages.find((p) => p.id === pg.id);
+          if (latestPg) {
+            recordHistory(latest);
+            broadcastPagePatch(latestPg);
+            scheduleLocalSave(latest);
+            scheduleCloudSave();
           }
-        : p
-    );
-    const newState = { ...state, pages: updatedPages };
-    if (isFinished) {
-      pushHistory(newState);
-    } else {
-      setState(newState);
-    }
-    if (engineRef.current) {
-      engineRef.current.setState(newState);
-      engineRef.current.invalidatePage(editPage.id);
-    }
-  };
+        }, 450);
+      }
+    },
+    [broadcastElLive, broadcastPagePatch, currentUser, recordHistory, scheduleCloudSave, scheduleLocalSave]
+  );
 
   // Delete Element
-  const handleDeleteElement = (id: string) => {
-    if (!editPage) return;
-    const updatedPages = state.pages.map((p) =>
-      p.id === editPage.id
-        ? {
-            ...p,
-            elements: p.elements.filter((e) => e.id !== id),
-          }
-        : p
-    );
-    const newState = { ...state, pages: updatedPages };
-    pushHistory(newState);
-    if (engineRef.current) {
-      engineRef.current.setState(newState);
-      engineRef.current.invalidatePage(editPage.id);
-    }
-    setSelectedId(null);
-  };
+  const handleDeleteElement = useCallback(
+    (id: string) => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      const cur = stateRef.current;
+      const updatedPage: ScrapbookPage = {
+        ...pg,
+        updatedBy: currentUser,
+        elements: pg.elements.filter((e) => e.id !== id),
+      };
+      const newState: ScrapbookState = {
+        ...cur,
+        pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+      };
+      commitPageChange(newState, updatedPage);
+      setSelectedId(null);
+    },
+    [commitPageChange, currentUser]
+  );
 
   // Duplicate Element
-  const handleDuplicateElement = (el: ScrapbookElement) => {
-    if (!editPage) return;
-    const dup: ScrapbookElement = {
-      ...el,
-      id: `el_${Date.now()}_dup`,
-      x: el.x + 24,
-      y: el.y + 24,
-      createdBy: currentUser,
-      updatedBy: currentUser,
-    };
-    const updatedPages = state.pages.map((p) =>
-      p.id === editPage.id ? { ...p, elements: [...p.elements, dup] } : p
-    );
-    const newState = { ...state, pages: updatedPages };
-    pushHistory(newState);
-    if (engineRef.current) {
-      engineRef.current.setState(newState);
-      engineRef.current.invalidatePage(editPage.id);
-    }
-    setSelectedId(dup.id);
-  };
+  const handleDuplicateElement = useCallback(
+    (el: ScrapbookElement) => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      const dup: ScrapbookElement = {
+        ...el,
+        id: `el_${Date.now()}_dup`,
+        x: Math.min(PW - 30, el.x + 24),
+        y: Math.min(PH - 30, el.y + 24),
+        createdBy: currentUser,
+        updatedBy: currentUser,
+      };
+      const cur = stateRef.current;
+      const updatedPage: ScrapbookPage = { ...pg, updatedBy: currentUser, elements: [...pg.elements, dup] };
+      const newState: ScrapbookState = {
+        ...cur,
+        pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+      };
+      commitPageChange(newState, updatedPage);
+      setSelectedId(dup.id);
+    },
+    [commitPageChange, currentUser]
+  );
 
   // Reorder Layer
-  const handleReorderElement = (id: string, action: 'front' | 'back' | 'up' | 'down') => {
-    if (!editPage) return;
-    const els = [...editPage.elements];
-    const idx = els.findIndex((e) => e.id === id);
-    if (idx === -1) return;
-    const [target] = els.splice(idx, 1);
-    const newIdx =
-      action === 'front'
-        ? els.length
-        : action === 'back'
-        ? 0
-        : action === 'up'
-        ? Math.min(els.length, idx + 1)
-        : Math.max(0, idx - 1);
-    els.splice(newIdx, 0, target);
+  const handleReorderElement = useCallback(
+    (id: string, action: 'front' | 'back' | 'up' | 'down') => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      const els = [...pg.elements];
+      const idx = els.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+      const [target] = els.splice(idx, 1);
+      const newIdx =
+        action === 'front'
+          ? els.length
+          : action === 'back'
+          ? 0
+          : action === 'up'
+          ? Math.min(els.length, idx + 1)
+          : Math.max(0, idx - 1);
+      els.splice(newIdx, 0, target);
 
-    const updatedPages = state.pages.map((p) =>
-      p.id === editPage.id ? { ...p, elements: els } : p
-    );
-    const newState = { ...state, pages: updatedPages };
-    pushHistory(newState);
-    if (engineRef.current) {
-      engineRef.current.setState(newState);
-      engineRef.current.invalidatePage(editPage.id);
-    }
-  };
+      const cur = stateRef.current;
+      const updatedPage: ScrapbookPage = { ...pg, updatedBy: currentUser, elements: els };
+      const newState: ScrapbookState = {
+        ...cur,
+        pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+      };
+      commitPageChange(newState, updatedPage);
+    },
+    [commitPageChange, currentUser]
+  );
 
-  // Update Background
-  const handleUpdateBackground = (updateFn: (bg: ScrapbookPage['background']) => void) => {
-    if (!editPage) return;
-    const bgCopy = { ...editPage.background };
-    updateFn(bgCopy);
-    const updatedPages = state.pages.map((p) =>
-      p.id === editPage.id ? { ...p, background: bgCopy } : p
-    );
-    const newState = { ...state, pages: updatedPages };
-    pushHistory(newState);
-    if (engineRef.current) {
-      engineRef.current.setState(newState);
-      engineRef.current.invalidatePage(editPage.id);
-    }
-  };
+  // Update Background (mendukung upload blob baru secara immutable + broadcast!)
+  const handleUpdateBackground = useCallback(
+    (updateFn: (bg: ScrapbookPage['background']) => void, newBlobs?: Record<string, string>) => {
+      const pg = editPageRef.current;
+      if (!pg) return;
+      const bgCopy = { ...pg.background };
+      updateFn(bgCopy);
+      const cur = stateRef.current;
+      const updatedPage: ScrapbookPage = { ...pg, updatedBy: currentUser, background: bgCopy };
+      const newState: ScrapbookState = {
+        ...cur,
+        blobs: newBlobs ? { ...cur.blobs, ...newBlobs } : cur.blobs,
+        pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+      };
+      commitPageChange(newState, updatedPage, newBlobs);
+    },
+    [commitPageChange, currentUser]
+  );
 
-  // Keyboard Shortcuts (Ctrl+C, Ctrl+V, Ctrl+D, Del/Backspace, Arrow Nudge, Undo/Redo)
+  // Keyboard Shortcuts (hanya aktif saat tab Buku Kenangan terlihat)
   useEffect(() => {
+    if (!active) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = (activeEl?.tagName || '').toUpperCase();
@@ -557,19 +968,17 @@ export function ScrapbookView({
         tag === 'SELECT' ||
         activeEl?.isContentEditable
       ) {
-        return; // Jangan ganggu saat mengetik input form
+        return;
       }
 
       const isCtrlOrCmd = e.ctrlKey || e.metaKey;
 
-      // Undo: Ctrl+Z (tanpa shift)
       if (isCtrlOrCmd && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         handleUndo();
         return;
       }
 
-      // Redo: Ctrl+Y atau Ctrl+Shift+Z
       if (
         (isCtrlOrCmd && e.key.toLowerCase() === 'y') ||
         (isCtrlOrCmd && e.key.toLowerCase() === 'z' && e.shiftKey)
@@ -579,15 +988,14 @@ export function ScrapbookView({
         return;
       }
 
-      // Escape: Batal pilih elemen
       if (e.key === 'Escape') {
         setSelectedId(null);
         return;
       }
 
-      const currentSelected = editPage?.elements.find((el) => el.id === selectedId);
+      const pg = editPageRef.current;
+      const currentSelected = pg?.elements.find((el) => el.id === selectedId);
 
-      // Duplicate: Ctrl+D
       if (isCtrlOrCmd && e.key.toLowerCase() === 'd') {
         if (currentSelected) {
           e.preventDefault();
@@ -596,7 +1004,6 @@ export function ScrapbookView({
         return;
       }
 
-      // Copy: Ctrl+C
       if (isCtrlOrCmd && e.key.toLowerCase() === 'c') {
         if (currentSelected) {
           e.preventDefault();
@@ -605,9 +1012,8 @@ export function ScrapbookView({
         return;
       }
 
-      // Paste: Ctrl+V
       if (isCtrlOrCmd && e.key.toLowerCase() === 'v') {
-        if (clipboardRef.current && editPage) {
+        if (clipboardRef.current && pg) {
           e.preventDefault();
           const pasted: ScrapbookElement = {
             ...JSON.parse(JSON.stringify(clipboardRef.current)),
@@ -617,24 +1023,20 @@ export function ScrapbookView({
             createdBy: currentUser,
             updatedBy: currentUser,
           };
-          const updatedPages = state.pages.map((p) =>
-            p.id === editPage.id ? { ...p, elements: [...p.elements, pasted] } : p
-          );
-          const newState = { ...state, pages: updatedPages };
-          pushHistory(newState);
-          if (engineRef.current) {
-            engineRef.current.setState(newState);
-            engineRef.current.invalidatePage(editPage.id);
-          }
+          const cur = stateRef.current;
+          const updatedPage: ScrapbookPage = { ...pg, updatedBy: currentUser, elements: [...pg.elements, pasted] };
+          const newState: ScrapbookState = {
+            ...cur,
+            pages: cur.pages.map((p) => (p.id === pg.id ? updatedPage : p)),
+          };
+          commitPageChange(newState, updatedPage);
           setSelectedId(pasted.id);
-          // Geser offset clipboard berikutnya agar jika paste berulang tersusun berundak rapi
           clipboardRef.current.x = pasted.x;
           clipboardRef.current.y = pasted.y;
         }
         return;
       }
 
-      // Delete: Delete atau Backspace
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedId) {
           e.preventDefault();
@@ -643,7 +1045,6 @@ export function ScrapbookView({
         return;
       }
 
-      // Arrow Keys: Nudge geser presisi (Shift = 10px, Normal = 2px)
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         if (currentSelected) {
           e.preventDefault();
@@ -660,7 +1061,7 @@ export function ScrapbookView({
             x: Math.max(0, Math.min(PW, currentSelected.x + dx)),
             y: Math.max(0, Math.min(PH, currentSelected.y + dy)),
           };
-          handleUpdateElement(nudged, true);
+          handleUpdateElement(nudged, false);
         }
         return;
       }
@@ -668,10 +1069,13 @@ export function ScrapbookView({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editPage, selectedId, state, currentUser]);
+  }, [active, commitPageChange, currentUser, handleDeleteElement, handleDuplicateElement, handleRedo, handleUndo, handleUpdateElement, selectedId]);
+
   const handleAddLeaf = () => {
+    const cur = stateRef.current;
+    const ts = Date.now();
     const newP1: ScrapbookPage = {
-      id: `pg_${Date.now()}_a`,
+      id: `pg_${ts}_a`,
       author: currentUser,
       updatedBy: currentUser,
       background: {
@@ -686,7 +1090,7 @@ export function ScrapbookView({
       elements: [],
     };
     const newP2: ScrapbookPage = {
-      id: `pg_${Date.now()}_b`,
+      id: `pg_${ts}_b`,
       author: currentUser,
       updatedBy: currentUser,
       background: {
@@ -700,61 +1104,107 @@ export function ScrapbookView({
       },
       elements: [],
     };
-    const newState = { ...state, pages: [...state.pages, newP1, newP2] };
-    pushHistory(newState);
-    engineRef.current?.updateState(newState);
+    const newState: ScrapbookState = { ...cur, pages: [...cur.pages, newP1, newP2] };
+    stateRef.current = newState;
+    setState(newState);
+    recordHistory(newState);
+    engineRef.current?.syncState(newState, { cover: false });
     engineRef.current?.setTurned(newState.pages.length / 2);
+    broadcastStructurePatch(newState);
+    scheduleLocalSave(newState);
+    scheduleCloudSave();
   };
 
-  // Update Meta (judul, warna, foto cover, dsb)
-  const handleUpdateMeta = (updateFn: (meta: typeof state.meta) => void) => {
-    const newMeta = { ...state.meta };
+  // Update Meta (debounced history/broadcast/save agar drag color-picker mulus)
+  const handleUpdateMeta = (updateFn: (meta: ScrapbookMeta) => void) => {
+    const cur = stateRef.current;
+    const newMeta = { ...cur.meta };
     updateFn(newMeta);
-    const newState = { ...state, meta: newMeta };
-    pushHistory(newState);
+    const newState: ScrapbookState = { ...cur, meta: newMeta };
+    stateRef.current = newState;
+    setState(newState);
     if (engineRef.current) {
       engineRef.current.setState(newState);
       engineRef.current.setScene(newMeta.sceneColor);
       engineRef.current.invalidateCover();
     }
+    if (metaCommitTimerRef.current) clearTimeout(metaCommitTimerRef.current);
+    metaCommitTimerRef.current = setTimeout(() => {
+      metaCommitTimerRef.current = null;
+      const latest = stateRef.current;
+      recordHistory(latest);
+      broadcastMetaPatch(latest.meta);
+      scheduleLocalSave(latest);
+      scheduleCloudSave();
+    }, 280);
   };
 
-  // Upload foto sampul cover
+  // Upload foto sampul cover (pakai static import compressImage — hilangkan Vite warning!)
   const handleCoverImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const { compressImage } = await import('./imageUtils');
-      const compressed = await compressImage(file, 1280, 0.85);
+      const compressed = await compressImage(file, 1080, 0.76);
       const blobId = `bl_cover_${Date.now()}`;
-      const newState = {
-        ...state,
-        meta: { ...state.meta, coverImageBlobId: blobId },
-        blobs: { ...state.blobs, [blobId]: compressed },
+      const cur = stateRef.current;
+      const newMeta: ScrapbookMeta = { ...cur.meta, coverImageBlobId: blobId };
+      const newState: ScrapbookState = {
+        ...cur,
+        meta: newMeta,
+        blobs: { ...cur.blobs, [blobId]: compressed },
       };
-      pushHistory(newState);
+      stateRef.current = newState;
+      setState(newState);
+      recordHistory(newState);
       if (engineRef.current) {
         engineRef.current.setState(newState);
         engineRef.current.invalidateCover();
       }
+      broadcastMetaPatch(newMeta, { [blobId]: compressed });
+      scheduleLocalSave(newState);
+      scheduleCloudSave();
     } catch (err: any) {
       alert('Gagal memproses gambar: ' + err.message);
     }
     e.target.value = '';
   };
 
+  // Memoize media pool HANYA saat modal benar-benar dibuka
+  const sharedMediaItems = useMemo(
+    () => (mediaPickerOpen ? getSharedMediaPool(memories, state) : []),
+    [mediaPickerOpen, memories, state]
+  );
+
   // 2-Way Sync: Export element from Scrapbook to Timeline
-  const handleExportToLinimasa = (el: ScrapbookElement) => {
-    const memInput = exportScrapbookElementToMemoryInput(el, state);
-    if (!memInput) {
-      alert('Elemen ini belum bisa diekspor ke linimasa.');
-      return;
-    }
-    if (onAddMemoryToTimeline) {
-      onAddMemoryToTimeline(memInput);
-      alert('Momen berhasil ditambahkan ke Linimasa Kenangan! ✔');
-    }
-  };
+  const handleExportToLinimasa = useCallback(
+    (el: ScrapbookElement) => {
+      const memInput = exportScrapbookElementToMemoryInput(el, stateRef.current);
+      if (!memInput) {
+        alert('Elemen ini belum bisa diekspor ke linimasa.');
+        return;
+      }
+      if (onAddMemoryToTimeline) {
+        onAddMemoryToTimeline(memInput);
+        alert('Momen berhasil ditambahkan ke Linimasa Kenangan! ✔');
+      }
+    },
+    [onAddMemoryToTimeline]
+  );
+
+  const handleCloseEditor = useCallback(() => {
+    setEditing(false);
+    setSelectedId(null);
+  }, []);
+
+  const handleSwitchSide = useCallback(() => {
+    setEditSide((s) => (s === 'left' ? 'right' : 'left'));
+    setSelectedId(null);
+  }, []);
+
+  const handleOpenMediaPool = useCallback((onPick: (url: string) => void) => {
+    mediaPickCallbackRef.current = onPick;
+    setMediaPickerOpen(true);
+  }, []);
 
   // Total Spreads
   const totalLeaves = Math.floor(state.pages.length / 2) + 2;
@@ -779,7 +1229,10 @@ export function ScrapbookView({
           page={editPage}
           side={editSide}
           selectedId={selectedId}
+          partnerFocus={partnerFocus}
           onSelect={setSelectedId}
+          onDragStart={handleOverlayDragStart}
+          onLiveTransform={handleOverlayLiveTransform}
           onChange={handleUpdateElement}
           onOpenProps={() => {}}
         />
@@ -805,12 +1258,12 @@ export function ScrapbookView({
             <span className="hidden sm:inline">{mode3d ? '3D View' : 'Flat View'}</span>
           </button>
 
-          {/* Collaborative Sync Status Badge */}
-          <div className="card px-3 py-1.5 shadow-md flex items-center gap-1.5 bg-[var(--surface)]/90 backdrop-blur-md text-[11px] font-bold">
+          {/* Collaborative Sync Status + Live Presence Badge */}
+          <div className="card px-3 py-1.5 shadow-md flex items-center gap-2 bg-[var(--surface)]/90 backdrop-blur-md text-[11px] font-bold">
             {syncStatus === 'saving' ? (
               <span className="text-amber-500 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                <span className="hidden sm:inline">Menyimpan...</span>
+                <span className="hidden sm:inline">Menyimpan…</span>
               </span>
             ) : syncStatus === 'offline' ? (
               <span className="opacity-60 flex items-center gap-1.5" title="Tersimpan di perangkat lokal">
@@ -818,9 +1271,15 @@ export function ScrapbookView({
                 <span className="hidden sm:inline">Lokal</span>
               </span>
             ) : (
-              <span className="text-emerald-500 flex items-center gap-1.5" title="Tersinkron realtime ke cloud">
+              <span className="text-emerald-500 flex items-center gap-1.5" title="Tersinkron realtime">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="hidden sm:inline">Tersinkron</span>
+                <span className="hidden sm:inline">Live</span>
+              </span>
+            )}
+            {partnerOnline && (
+              <span className="pl-2 border-l border-[var(--border)] text-accent flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="truncate max-w-[90px]">{partnerFocus?.name || partnerName}</span>
               </span>
             )}
           </div>
@@ -829,17 +1288,17 @@ export function ScrapbookView({
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             onClick={handleUndo}
-            disabled={historyIdxRef.current <= 0}
+            disabled={historyMeta.idx <= 0}
             className="btn-soft p-2 disabled:opacity-40 shadow-md backdrop-blur-md"
-            title="Undo"
+            title="Undo (Ctrl+Z)"
           >
             <Undo2 size={16} />
           </button>
           <button
             onClick={handleRedo}
-            disabled={historyIdxRef.current >= historyRef.current.length - 1}
+            disabled={historyMeta.idx >= historyMeta.len - 1}
             className="btn-soft p-2 disabled:opacity-40 shadow-md backdrop-blur-md"
-            title="Redo"
+            title="Redo (Ctrl+Y)"
           >
             <Redo2 size={16} />
           </button>
@@ -899,14 +1358,6 @@ export function ScrapbookView({
         </div>
       </div>
 
-      {/* Toast Notifikasi Kolaborasi Realtime (Canva-style) */}
-      {partnerNotice && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-2xl bg-[var(--surface)]/95 border border-accent/40 text-accent font-bold text-xs shadow-xl backdrop-blur-md flex items-center gap-2 pointer-events-none animate-bounce">
-          <span>🎨</span>
-          <span>{partnerNotice}</span>
-        </div>
-      )}
-
       {/* Bottom Bar: Spread Navigator */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 z-30 pointer-events-auto">
         <button
@@ -945,27 +1396,16 @@ export function ScrapbookView({
           page={editPage}
           side={editSide}
           selectedId={selectedId}
-          state={state}
           currentUser={currentUser}
-          onClose={() => {
-            setEditing(false);
-            setSelectedId(null);
-          }}
-          onSwitchSide={() => {
-            const nextSide = editSide === 'left' ? 'right' : 'left';
-            setEditSide(nextSide);
-            setSelectedId(null);
-          }}
+          onClose={handleCloseEditor}
+          onSwitchSide={handleSwitchSide}
           onAddElement={handleAddElement}
           onUpdateElement={handleUpdateElement}
           onDeleteElement={handleDeleteElement}
           onDuplicateElement={handleDuplicateElement}
           onReorderElement={handleReorderElement}
           onUpdateBackground={handleUpdateBackground}
-          onOpenMediaPool={(onPick) => {
-            mediaPickCallbackRef.current = onPick;
-            setMediaPickerOpen(true);
-          }}
+          onOpenMediaPool={handleOpenMediaPool}
           onExportToLinimasa={handleExportToLinimasa}
         />
       )}
@@ -1158,7 +1598,7 @@ export function ScrapbookView({
       />
       <SharedMediaPickerModal
         open={mediaPickerOpen}
-        items={getSharedMediaPool(memories, state)}
+        items={sharedMediaItems}
         onSelect={(item) => {
           if (mediaPickCallbackRef.current) {
             mediaPickCallbackRef.current(item.url);
@@ -1166,7 +1606,7 @@ export function ScrapbookView({
         }}
         onUploadNew={async (file) => {
           try {
-            const compressed = await compressImage(file, 1280, 0.82);
+            const compressed = await compressImage(file, 960, 0.76);
             const blobId = `bl_${Date.now()}`;
             handleAddElement(
               'photo',

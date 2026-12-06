@@ -79,7 +79,7 @@ export default function App() {
               {page('chat', <ChatPage info={info} pet={pet} onRefreshPet={actions.refreshPet} onOpenPet={() => setShowPetModal(true)} onNotifySent={actions.notifyChatSent} />)}
               {page('stories', <StoriesPage info={info} stories={stories} actions={actions} />)}
               {page('memories', (
-                <div className="pb-8"><TimelinePage service={wrappedTimelineService} currentUser={info.user.slot} pollMs={tab === 'memories' && !nobarActive ? 20000 : 0}
+                <div className="pb-8"><TimelinePage service={wrappedTimelineService} currentUser={info.user.slot} roomCode={info.inviteCode} active={tab === 'memories'} pollMs={tab === 'memories' && !nobarActive ? 20000 : 0}
                   users={{ A: { name: slots.A?.name ?? 'Pasangan', color: 'var(--accent)' }, B: { name: slots.B?.name ?? 'Pasangan', color: 'var(--accent2)' } }} /></div>))}
               {page('game', <div className="px-2"><BattleHub name={info.user.name} /></div>)}
               {page('nobar', <NobarPage info={info} onActiveChange={setNobarActive} />)}

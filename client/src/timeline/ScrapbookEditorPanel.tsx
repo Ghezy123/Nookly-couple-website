@@ -47,7 +47,7 @@ interface EditorPanelProps {
   page: ScrapbookPage | null;
   side: 'left' | 'right';
   selectedId: string | null;
-  state: ScrapbookState;
+  state?: ScrapbookState;
   currentUser: UserId;
   onClose: () => void;
   onSwitchSide: () => void;
@@ -56,20 +56,22 @@ interface EditorPanelProps {
     extra?: Partial<ScrapbookElement>,
     newBlobs?: Record<string, string>
   ) => void;
-  onUpdateElement: (el: ScrapbookElement) => void;
+  onUpdateElement: (el: ScrapbookElement, isFinished?: boolean) => void;
   onDeleteElement: (id: string) => void;
   onDuplicateElement: (el: ScrapbookElement) => void;
   onReorderElement: (id: string, action: 'front' | 'back' | 'up' | 'down') => void;
-  onUpdateBackground: (updateFn: (bg: ScrapbookPage['background']) => void) => void;
+  onUpdateBackground: (
+    updateFn: (bg: ScrapbookPage['background']) => void,
+    newBlobs?: Record<string, string>
+  ) => void;
   onOpenMediaPool: (onPick: (url: string) => void) => void;
   onExportToLinimasa?: (el: ScrapbookElement) => void;
 }
 
-export function ScrapbookEditorPanel({
+export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
   page,
   side,
   selectedId,
-  state,
   currentUser,
   onClose,
   onSwitchSide,
@@ -99,7 +101,8 @@ export function ScrapbookEditorPanel({
     const files = e.target.files;
     if (!files || !files.length) return;
     try {
-      const compressed = await compressImage(files[0], 1280, 0.82);
+      // 960px @ 0.76 tetap tajam di halaman 600×800 namun ~55% lebih ringan untuk sync realtime
+      const compressed = await compressImage(files[0], 960, 0.76);
       const blobId = `bl_${Date.now()}`;
       onAddElement(
         'photo',
@@ -121,17 +124,24 @@ export function ScrapbookEditorPanel({
     const files = e.target.files;
     if (!files || !files.length) return;
     try {
-      const compressed = await compressImage(files[0], 1280, 0.75);
+      const compressed = await compressImage(files[0], 1080, 0.74);
       const blobId = `bl_bg_${Date.now()}`;
-      state.blobs[blobId] = compressed;
-      onUpdateBackground((bg) => {
-        bg.type = 'image';
-        bg.imageId = blobId;
-      });
+      onUpdateBackground(
+        (bg) => {
+          bg.type = 'image';
+          bg.imageId = blobId;
+        },
+        { [blobId]: compressed }
+      );
     } catch (err: any) {
       alert('Gagal mengunggah background: ' + err.message);
     }
     e.target.value = '';
+  };
+
+  const patchEl = (patch: Record<string, any>, commit = false) => {
+    if (!selectedEl) return;
+    onUpdateElement({ ...selectedEl, ...patch, updatedBy: currentUser } as ScrapbookElement, commit);
   };
 
   return (
@@ -422,10 +432,8 @@ export function ScrapbookEditorPanel({
                     <input
                       type="number"
                       value={selectedEl.w}
-                      onChange={(e) => {
-                        selectedEl.w = Math.max(20, parseInt(e.target.value) || 20);
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ w: Math.max(20, parseInt(e.target.value, 10) || 20) }, false)}
+                      onBlur={() => patchEl({}, true)}
                       className="field py-1.5 text-xs font-mono"
                     />
                   </div>
@@ -434,10 +442,8 @@ export function ScrapbookEditorPanel({
                     <input
                       type="number"
                       value={selectedEl.h}
-                      onChange={(e) => {
-                        selectedEl.h = Math.max(20, parseInt(e.target.value) || 20);
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ h: Math.max(20, parseInt(e.target.value, 10) || 20) }, false)}
+                      onBlur={() => patchEl({}, true)}
                       className="field py-1.5 text-xs font-mono"
                     />
                   </div>
@@ -447,10 +453,7 @@ export function ScrapbookEditorPanel({
                   <div className="flex justify-between items-center mb-1">
                     <label className="opacity-60 text-[10px]">Rotasi: {selectedEl.rotation}°</label>
                     <button
-                      onClick={() => {
-                        selectedEl.rotation = 0;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onClick={() => patchEl({ rotation: 0 }, true)}
                       className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
                     >
                       <RotateCw size={10} /> Reset
@@ -461,10 +464,8 @@ export function ScrapbookEditorPanel({
                     min={-180}
                     max={180}
                     value={selectedEl.rotation}
-                    onChange={(e) => {
-                      selectedEl.rotation = parseInt(e.target.value);
-                      onUpdateElement(selectedEl);
-                    }}
+                    onChange={(e) => patchEl({ rotation: parseInt(e.target.value, 10) || 0 }, false)}
+                    onPointerUp={() => patchEl({}, true)}
                     className="w-full accent-accent"
                   />
                 </div>
@@ -475,10 +476,7 @@ export function ScrapbookEditorPanel({
                     <label className="opacity-60 text-[10px] block">Gaya Bingkai</label>
                     <select
                       value={(selectedEl as PhotoElement).frame}
-                      onChange={(e) => {
-                        (selectedEl as PhotoElement).frame = e.target.value as FrameStyle;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ frame: e.target.value as FrameStyle }, true)}
                       style={{ colorScheme: 'dark' }}
                       className="w-full rounded-xl px-3 py-2 bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)] outline-none text-xs font-semibold shadow-sm"
                     >
@@ -493,10 +491,7 @@ export function ScrapbookEditorPanel({
                     <input
                       type="text"
                       value={(selectedEl as PhotoElement).caption || ''}
-                      onChange={(e) => {
-                        (selectedEl as PhotoElement).caption = e.target.value;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ caption: e.target.value }, false)}
                       placeholder="Tulis caption singkat..."
                       className="field py-1.5 text-xs bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)]"
                     />
@@ -505,10 +500,7 @@ export function ScrapbookEditorPanel({
                     <input
                       type="text"
                       value={(selectedEl as PhotoElement).date || ''}
-                      onChange={(e) => {
-                        (selectedEl as PhotoElement).date = e.target.value;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ date: e.target.value }, false)}
                       placeholder="Contoh: 12 Juli 2024"
                       className="field py-1.5 text-xs bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)]"
                     />
@@ -522,10 +514,7 @@ export function ScrapbookEditorPanel({
                     <textarea
                       rows={3}
                       value={(selectedEl as TextElement).text}
-                      onChange={(e) => {
-                        (selectedEl as TextElement).text = e.target.value;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ text: e.target.value }, false)}
                       className="field py-1.5 text-xs resize-none bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)]"
                     />
 
@@ -534,10 +523,7 @@ export function ScrapbookEditorPanel({
                         <label className="opacity-60 text-[10px] block mb-1">Gaya Font</label>
                         <select
                           value={(selectedEl as TextElement).font}
-                          onChange={(e) => {
-                            (selectedEl as TextElement).font = e.target.value as any;
-                            onUpdateElement(selectedEl);
-                          }}
+                          onChange={(e) => patchEl({ font: e.target.value }, true)}
                           style={{ colorScheme: 'dark' }}
                           className="w-full rounded-xl px-3 py-2 bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)] outline-none text-xs font-semibold shadow-sm"
                         >
@@ -553,10 +539,7 @@ export function ScrapbookEditorPanel({
                         <input
                           type="number"
                           value={(selectedEl as TextElement).size}
-                          onChange={(e) => {
-                            (selectedEl as TextElement).size = parseInt(e.target.value) || 20;
-                            onUpdateElement(selectedEl);
-                          }}
+                          onChange={(e) => patchEl({ size: parseInt(e.target.value, 10) || 20 }, false)}
                           className="field py-1.5 text-xs font-mono bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)]"
                         />
                       </div>
@@ -567,10 +550,7 @@ export function ScrapbookEditorPanel({
                       <input
                         type="color"
                         value={(selectedEl as TextElement).color}
-                        onChange={(e) => {
-                          (selectedEl as TextElement).color = e.target.value;
-                          onUpdateElement(selectedEl);
-                        }}
+                        onChange={(e) => patchEl({ color: e.target.value }, false)}
                         className="w-7 h-7 rounded-lg border-0 cursor-pointer"
                       />
                     </div>
@@ -584,10 +564,7 @@ export function ScrapbookEditorPanel({
                     <input
                       type="text"
                       value={(selectedEl as LetterElement).title || ''}
-                      onChange={(e) => {
-                        (selectedEl as LetterElement).title = e.target.value;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ title: e.target.value }, false)}
                       className="field py-1.5 text-xs"
                     />
 
@@ -595,20 +572,14 @@ export function ScrapbookEditorPanel({
                     <textarea
                       rows={4}
                       value={(selectedEl as LetterElement).body || ''}
-                      onChange={(e) => {
-                        (selectedEl as LetterElement).body = e.target.value;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ body: e.target.value }, false)}
                       className="field py-1.5 text-xs resize-none"
                     />
 
                     <label className="opacity-60 text-[10px] block">Tema Warna Amplop</label>
                     <select
                       value={(selectedEl as LetterElement).theme || 'rose'}
-                      onChange={(e) => {
-                        (selectedEl as LetterElement).theme = e.target.value;
-                        onUpdateElement(selectedEl);
-                      }}
+                      onChange={(e) => patchEl({ theme: e.target.value }, true)}
                       style={{ colorScheme: 'dark' }}
                       className="w-full rounded-xl px-3 py-2 bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)] outline-none text-xs font-semibold shadow-sm"
                     >
@@ -740,4 +711,4 @@ export function ScrapbookEditorPanel({
       </div>
     </div>
   );
-}
+});

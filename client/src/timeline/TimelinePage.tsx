@@ -19,17 +19,24 @@ export interface TimelinePageProps {
   service?: MemoryService;       // ganti dengan implementasi backend saat integrasi
   users?: Partial<UsersConfig>;  // nama/warna dua pengguna
   currentUser?: UserId;
-  pollMs?: number;               // polling data pasangan (ms); 0 = mati          // jika diisi (dari auth app utama), switcher pengujian disembunyikan
+  roomCode?: string;             // isolasi channel realtime scrapbook per pasangan
+  active?: boolean;              // false saat pindah ke tab lain agar WebGL dijeda 0% GPU
+  pollMs?: number;               // polling data pasangan (ms); 0 = mati
 }
 
 const monthLabel = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
 
-export default function TimelinePage({ service = defaultService, users: usersProp, currentUser, pollMs = 0 }: TimelinePageProps) {
+export default function TimelinePage({ service = defaultService, users: usersProp, currentUser, roomCode, active = true, pollMs = 0 }: TimelinePageProps) {
   const users: UsersConfig = { A: { ...DEFAULT_USERS.A, ...usersProp?.A }, B: { ...DEFAULT_USERS.B, ...usersProp?.B } };
-  const { memories, loading, error, clearError, add, update, remove } = useMemories(service, pollMs);
   const [switchUser, setSwitchUser] = useState<UserId>('A');
   const me = currentUser ?? switchUser;
+  const partnerSlot: UserId = me === 'A' ? 'B' : 'A';
   const [viewMode, setViewMode] = useState<'timeline' | 'scrapbook'>('timeline');
+  // Jeda polling base64 linimasa saat sedang membuka Buku Kenangan 3D agar tidak stutter
+  const { memories, loading, error, clearError, add, update, remove } = useMemories(
+    service,
+    viewMode === 'timeline' ? pollMs : 0
+  );
   const [newestFirst, setNewestFirst] = useState(true);
   const [cats, setCats] = useState<Category[]>([]);
   const [vis, setVis] = useState<VisFilter>('all');
@@ -101,6 +108,10 @@ export default function TimelinePage({ service = defaultService, users: usersPro
             <ScrapbookView
               currentUser={me}
               memories={memories}
+              roomCode={roomCode}
+              myName={users[me].name}
+              partnerName={users[partnerSlot].name}
+              active={active}
               onAddMemoryToTimeline={(input) => void add(input, me)}
             />
           ) : (
