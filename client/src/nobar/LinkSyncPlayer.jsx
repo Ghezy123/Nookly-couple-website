@@ -600,7 +600,7 @@ export default function LinkSyncPlayer({
             type="text"
             inputMode="url"
             className="field !py-2 text-base sm:text-xs flex-1 min-w-0"
-            placeholder="Tempel link YouTube, Vimeo, .mp4, TikTok, Drive…"
+            placeholder="Tempel link video baru…"
             value={nextUrl}
             onChange={(e) => setNextUrl(e.target.value)}
             autoFocus

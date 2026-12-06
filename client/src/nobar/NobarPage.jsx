@@ -981,15 +981,15 @@ export default function NobarPage({ info, onActiveChange }) {
       {mode === 'idle' && (
         <div className="card space-y-4">
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold opacity-80">Kualitas</span>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <span className="text-xs sm:text-sm font-bold opacity-80 sm:shrink-0">Kualitas</span>
+              <div className="flex flex-wrap sm:justify-end gap-1.5">
                 {Object.entries(PRESETS).map(([k, v]) => (
                   <button
                     key={k}
                     type="button"
                     onClick={() => setQuality(k)}
-                    className={`chip ${quality === k ? 'chip-on' : ''}`}
+                    className={`chip !text-xs !py-1.5 !px-2.5 sm:!px-3 flex-1 sm:flex-none min-w-fit justify-center whitespace-nowrap ${quality === k ? 'chip-on' : ''}`}
                   >
                     {v.label}
                   </button>
@@ -999,7 +999,7 @@ export default function NobarPage({ info, onActiveChange }) {
                     key={f}
                     type="button"
                     onClick={() => setFps(f)}
-                    className={`chip ${fps === f ? 'chip-on' : ''}`}
+                    className={`chip !text-xs !py-1.5 !px-2.5 sm:!px-3 flex-1 sm:flex-none min-w-fit justify-center whitespace-nowrap ${fps === f ? 'chip-on' : ''}`}
                   >
                     {f} FPS
                   </button>
@@ -1007,15 +1007,15 @@ export default function NobarPage({ info, onActiveChange }) {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold opacity-80">Prioritas</span>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <span className="text-xs sm:text-sm font-bold opacity-80 sm:shrink-0">Prioritas</span>
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-end gap-1.5">
                 {Object.entries(PRIORITY_MODES).map(([k, v]) => (
                   <button
                     key={k}
                     type="button"
                     onClick={() => setPriority(k)}
-                    className={`chip !text-xs ${priority === k ? 'chip-on' : ''}`}
+                    className={`chip !text-xs !py-1.5 !px-3 justify-center whitespace-nowrap ${priority === k ? 'chip-on' : ''}`}
                   >
                     {v.label}
                   </button>
@@ -1023,15 +1023,15 @@ export default function NobarPage({ info, onActiveChange }) {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold opacity-80">Codec</span>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <span className="text-xs sm:text-sm font-bold opacity-80 sm:shrink-0">Codec</span>
+              <div className="grid grid-cols-4 sm:flex sm:flex-wrap sm:justify-end gap-1.5">
                 {CODEC_OPTIONS.map((c) => (
                   <button
                     key={c.key}
                     type="button"
                     onClick={() => setCodec(c.key)}
-                    className={`chip !text-xs ${codec === c.key ? 'chip-on' : ''}`}
+                    className={`chip !text-xs !py-1.5 !px-2 sm:!px-3 justify-center whitespace-nowrap ${codec === c.key ? 'chip-on' : ''}`}
                   >
                     {c.label}
                   </button>
@@ -1105,7 +1105,7 @@ export default function NobarPage({ info, onActiveChange }) {
                   type="text"
                   inputMode="url"
                   className="field !py-2.5 text-base sm:text-sm flex-1 min-w-0"
-                  placeholder="Tempel link YouTube, Vimeo, .mp4, TikTok, Google Drive…"
+                  placeholder="Tempel link video di sini…"
                   value={linkInput}
                   onChange={(e) => setLinkInput(e.target.value)}
                 />
