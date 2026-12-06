@@ -122,9 +122,9 @@ export default function NobarPage({ info, onActiveChange }) {
     }
   }, []);
 
-  const cleanupPeer = useCallback(() => {
+  const cleanupPeer = useCallback(({ keepPendingIce = false } = {}) => {
     clearIceRetryTimer();
-    pendingIceRef.current = [];
+    if (!keepPendingIce) pendingIceRef.current = [];
     prevBytesRef.current = { bytes: 0, ts: 0 };
     attachedAudioTrackIdRef.current = null;
     makingOfferRef.current = false;
@@ -242,18 +242,28 @@ export default function NobarPage({ info, onActiveChange }) {
 
       let pc = pcRef.current;
       const canRestartExisting = iceRestart && pc && pc.signalingState !== 'closed';
+      let offerDispatched = canRestartExisting;
+      const queuedLocalIce = [];
+
+      const flushLocalIce = (targetPc) => {
+        offerDispatched = true;
+        queuedLocalIce.splice(0).forEach((cand, idx) => {
+          const send = () => {
+            if (pcRef.current === targetPc) {
+              sigRef.current?.sendSignal({ type: 'ice', candidate: cand });
+            }
+          };
+          if (idx < 4) send();
+          else setTimeout(send, (idx - 3) * 40);
+        });
+      };
 
       if (!canRestartExisting) {
         cleanupPeer();
         makingOfferRef.current = true;
         setConnState('connecting');
 
-        pc = new RTCPeerConnection({
-          iceServers,
-          bundlePolicy: 'max-bundle',
-          rtcpMuxPolicy: 'require',
-          iceCandidatePoolSize: 4,
-        });
+        pc = new RTCPeerConnection({ iceServers });
         pcRef.current = pc;
 
         stream.getTracks().forEach((track) => {
@@ -266,7 +276,14 @@ export default function NobarPage({ info, onActiveChange }) {
         });
 
         pc.onicecandidate = (e) => {
-          if (e.candidate) sigRef.current?.sendSignal({ type: 'ice', candidate: e.candidate });
+          if (!e.candidate) return;
+          const payload = typeof e.candidate.toJSON === 'function' ? e.candidate.toJSON() : e.candidate;
+          // Tahan kandidat ICE sampai 'offer' benar-benar terkirim lebih dulu
+          if (!offerDispatched) {
+            queuedLocalIce.push(payload);
+          } else {
+            sigRef.current?.sendSignal({ type: 'ice', candidate: payload });
+          }
         };
 
         const scheduleRestart = () => {
@@ -311,16 +328,10 @@ export default function NobarPage({ info, onActiveChange }) {
         await pc.setLocalDescription(rawOffer);
       }
 
-      await applySenderTuning(pc, {
-        maxKbps: bitrates.maxKbps,
-        fps: f,
-        degradation: pMode.degradation,
-        audioKbps: 256,
-      });
-
+      // Kirim offer LEBIH DULU sebelum kandidat ICE & sender tuning agar tidak balapan
       sigRef.current.sendSignal({
         type: 'offer',
-        sdp: pc.localDescription,
+        sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
         bufferMs: pMode.bufferMs,
         quality: q,
         fps: f,
@@ -331,6 +342,14 @@ export default function NobarPage({ info, onActiveChange }) {
         fps: f,
         priority: pr,
         hasAudio: stream.getAudioTracks().length > 0,
+      });
+      flushLocalIce(pc);
+
+      await applySenderTuning(pc, {
+        maxKbps: bitrates.maxKbps,
+        fps: f,
+        degradation: pMode.degradation,
+        audioKbps: 256,
       });
     } catch (e) {
       console.error('sendOffer error:', e);
@@ -417,22 +436,26 @@ export default function NobarPage({ info, onActiveChange }) {
 
           let pc = pcRef.current;
           const isRestartOnSamePeer = modeRef.current === 'watching' && pc && pc.signalingState !== 'closed';
+          let answerDispatched = isRestartOnSamePeer;
+          const queuedViewerIce = [];
 
           if (!isRestartOnSamePeer) {
-            cleanupPeer();
+            // Pertahankan kandidat ICE yang keburu datang sedikit lebih awal dari offer
+            cleanupPeer({ keepPendingIce: true });
             setMode('watching');
             setConnState('connecting');
 
-            pc = new RTCPeerConnection({
-              iceServers,
-              bundlePolicy: 'max-bundle',
-              rtcpMuxPolicy: 'require',
-              iceCandidatePoolSize: 4,
-            });
+            pc = new RTCPeerConnection({ iceServers });
             pcRef.current = pc;
 
             pc.onicecandidate = (e) => {
-              if (e.candidate) sig.sendSignal({ type: 'ice', candidate: e.candidate });
+              if (!e.candidate) return;
+              const payload = typeof e.candidate.toJSON === 'function' ? e.candidate.toJSON() : e.candidate;
+              if (!answerDispatched) {
+                queuedViewerIce.push(payload);
+              } else {
+                sig.sendSignal({ type: 'ice', candidate: payload });
+              }
             };
 
             pc.onconnectionstatechange = () => {
@@ -486,7 +509,19 @@ export default function NobarPage({ info, onActiveChange }) {
           } catch {
             await pc.setLocalDescription(rawAnswer);
           }
-          sig.sendSignal({ type: 'answer', sdp: pc.localDescription });
+          sig.sendSignal({
+            type: 'answer',
+            sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+          });
+          answerDispatched = true;
+          const curPc = pc;
+          queuedViewerIce.splice(0).forEach((cand, idx) => {
+            const send = () => {
+              if (pcRef.current === curPc) sig.sendSignal({ type: 'ice', candidate: cand });
+            };
+            if (idx < 4) send();
+            else setTimeout(send, (idx - 3) * 40);
+          });
         } else if (msg.type === 'answer' && pcRef.current) {
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.sdp));
           for (const c of pendingIceRef.current) {
