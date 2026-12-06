@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  HelpCircle,
   Link2,
   Maximize,
   Minimize,
@@ -16,6 +17,7 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import LinkSyncPlayer from './LinkSyncPlayer.jsx';
 import { parseNobarLink } from './linkParser.js';
@@ -86,6 +88,7 @@ export default function NobarPage({ info, onActiveChange }) {
   const [volume, setVolume] = useState(100); // 0 - 300%
   const [audioLocked, setAudioLocked] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [err, setErr] = useState('');
   const [floats, setFloats] = useState([]);
 
@@ -905,6 +908,13 @@ export default function NobarPage({ info, onActiveChange }) {
     }
   };
 
+  useEffect(() => {
+    if (!showHelp) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setShowHelp(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showHelp]);
+
   const canScreenShare = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia);
   const canStreamFile =
     typeof HTMLVideoElement !== 'undefined' &&
@@ -944,10 +954,19 @@ export default function NobarPage({ info, onActiveChange }) {
             </span>
           )}
           {mode !== 'idle' && (
-            <button type="button" className="btn-soft text-xs text-rose-400" onClick={() => stopAll(true)}>
+            <button type="button" className="btn-soft text-xs text-rose-500" onClick={() => stopAll(true)}>
               <Square size={14} /> Stop
             </button>
           )}
+          <button
+            type="button"
+            className="btn-soft !p-2 !rounded-full"
+            onClick={() => setShowHelp(true)}
+            aria-label="Panduan Nobar"
+            title="Panduan & dukungan perangkat"
+          >
+            <HelpCircle size={17} />
+          </button>
         </div>
       </div>
 
@@ -1097,13 +1116,15 @@ export default function NobarPage({ info, onActiveChange }) {
                   <Play size={16} className="fill-current" /> Putar Bareng
                 </button>
               </div>
-              <div className="text-[11px] opacity-80 leading-relaxed space-y-0.5">
-                <div>
-                  <strong className="text-emerald-500">Sinkron penuh (play/pause/detik):</strong> YouTube, Shorts, Vimeo, link langsung <code>.mp4/.webm</code>
-                </div>
-                <div>
-                  <strong className="text-amber-500">Tampil bareng (embed resmi):</strong> TikTok (link panjang <code>/video/...</code>), Google Drive publik, Dailymotion
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] opacity-75">
+                <span>YouTube, Shorts, Vimeo, .mp4, TikTok, Google Drive</span>
+                <button
+                  type="button"
+                  onClick={() => setShowHelp(true)}
+                  className="text-accent font-bold hover:underline"
+                >
+                  Cara kerja & detail ?
+                </button>
               </div>
             </form>
           )}
@@ -1271,6 +1292,136 @@ export default function NobarPage({ info, onActiveChange }) {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Panduan Nobar (hanya muncul saat tombol ? diklik) */}
+      {showHelp && (
+        <div
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-sm"
+          onClick={() => setShowHelp(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Panduan Nobar"
+            onClick={(e) => e.stopPropagation()}
+            className="card w-full sm:max-w-lg max-h-[88dvh] flex flex-col p-4 sm:p-6 safe-pb sm:pb-6 space-y-4 rounded-t-3xl rounded-b-none sm:rounded-3xl shadow-2xl border border-[var(--border)] overflow-hidden"
+            style={{ background: 'var(--surface)' }}
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border)] shrink-0">
+              <div className="flex items-center gap-2">
+                <HelpCircle size={19} className="text-accent" />
+                <h2 className="font-display text-base sm:text-lg font-bold">Panduan Nobar</h2>
+              </div>
+              <button
+                type="button"
+                className="btn-soft !p-1.5 !rounded-xl"
+                onClick={() => setShowHelp(false)}
+                aria-label="Tutup panduan"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto pr-1 space-y-4 text-xs leading-relaxed">
+              {/* 3 Cara Nobar */}
+              <div className="space-y-2">
+                <div className="font-extrabold uppercase tracking-wider text-[10px] opacity-65">
+                  3 Cara Nonton Bareng
+                </div>
+                <div className="p-3 rounded-2xl bg-[var(--chip)] space-y-1">
+                  <div className="font-bold flex items-center gap-1.5 text-accent">
+                    <Link2 size={14} /> 1. Tonton via Link (Paling Ringan)
+                  </div>
+                  <p className="opacity-85">
+                    Cukup 1 orang tempel link video, layar pasangan langsung ikut kebuka. Paling jernih, hemat kuota, anti-lag, dan <strong>jalan di semua HP, tablet, & laptop</strong>.
+                  </p>
+                </div>
+                <div className="p-3 rounded-2xl bg-[var(--chip)] space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <Monitor size={14} className="text-accent" /> 2. Share Screen (Khusus Laptop/PC)
+                  </div>
+                  <p className="opacity-85">
+                    Menyiarkan layar/tab laptop kamu secara live ke pasangan (cocok untuk Netflix, Disney+, dll.). Saat memilih tab, pastikan <strong>centang &ldquo;Bagikan audio tab&rdquo;</strong>.
+                  </p>
+                </div>
+                <div className="p-3 rounded-2xl bg-[var(--chip)] space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <Upload size={14} className="text-accent" /> 3. Putar File Video (Siaran Live)
+                  </div>
+                  <p className="opacity-85">
+                    Pilih file MP4/WebM/MKV dari perangkatmu tanpa upload ke server — videomu langsung disiarkan live ke pasangan. <em>Bisa jadi host dari Laptop & Android Chrome.</em>
+                  </p>
+                </div>
+              </div>
+
+              {/* Dukungan Perangkat */}
+              <div className="space-y-2">
+                <div className="font-extrabold uppercase tracking-wider text-[10px] opacity-65">
+                  Dukungan Perangkat
+                </div>
+                <div className="rounded-2xl border border-[var(--border)] overflow-hidden text-[11px]">
+                  <div className="grid grid-cols-4 gap-1 px-3 py-2 bg-[var(--chip)] font-extrabold">
+                    <span>Mode</span>
+                    <span className="text-center">Laptop</span>
+                    <span className="text-center">Android</span>
+                    <span className="text-center">iOS/iPad</span>
+                  </div>
+                  {[
+                    ['Nonton (Viewer)', '✅', '✅', '✅'],
+                    ['Via Link', '✅', '✅', '✅'],
+                    ['Host File Video', '✅', '✅', '❌*'],
+                    ['Host Share Screen', '✅', '❌*', '❌*'],
+                  ].map(([label, pc, andro, ios]) => (
+                    <div key={label} className="grid grid-cols-4 gap-1 px-3 py-1.5 border-t border-[var(--border)]">
+                      <span className="font-semibold">{label}</span>
+                      <span className="text-center">{pc}</span>
+                      <span className="text-center">{andro}</span>
+                      <span className="text-center">{ios}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[10px] opacity-70">
+                  *Dibatasi sistem browser Android & Apple (bukan error Nookly). Kamu tetap selalu bisa <strong>nonton</strong> dari HP/iPad saat pasangan jadi host.
+                </p>
+              </div>
+
+              {/* Link yang Didukung */}
+              <div className="space-y-1.5">
+                <div className="font-extrabold uppercase tracking-wider text-[10px] opacity-65">
+                  Link yang Bisa Diputar
+                </div>
+                <ul className="space-y-1 opacity-90">
+                  <li>
+                    <strong className="text-emerald-500">● Sinkron otomatis</strong> (play, pause, & detik ikut bareng): <strong>YouTube</strong>, <strong>Shorts</strong>, <strong>Vimeo</strong>, link langsung <code>.mp4/.webm</code>.
+                  </li>
+                  <li>
+                    <strong className="text-amber-500">● Buka bareng</strong> (play/pause manual): <strong>TikTok</strong> <em>(pakai link panjang <code>/video/angka</code>, bukan <code>vt.tiktok</code>)</em>, <strong>Google Drive</strong> publik, <strong>Dailymotion</strong>.
+                  </li>
+                  <li>
+                    <strong className="text-rose-500">● Tidak bisa via link:</strong> Netflix, Disney+, Prime, Viu, Vidio, Instagram, & situs streaming tidak resmi.
+                  </li>
+                </ul>
+              </div>
+
+              {/* Tips iPhone/iPad */}
+              <div className="p-3 rounded-2xl border border-accent/25 bg-accent/5 space-y-1 text-[11px]">
+                <div className="font-bold text-accent">💡 Tips untuk iPhone & iPad</div>
+                <p className="opacity-85">
+                  Mau nonton video dari galeri iPad/iPhone bareng pasangan? Upload dulu ke <strong>Google Drive</strong> (ubah akses jadi <em>&ldquo;Siapa saja yang memiliki link&rdquo;</em>), lalu tempel link-nya di <strong>Tonton via Link</strong>.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn-warm w-full py-2.5 text-xs font-bold shrink-0"
+              onClick={() => setShowHelp(false)}
+            >
+              Oke, Paham ✓
+            </button>
           </div>
         </div>
       )}
