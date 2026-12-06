@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   X,
   Plus,
@@ -19,6 +19,7 @@ import {
   ChevronsDown,
   BookmarkPlus,
   RotateCw,
+  Search,
 } from 'lucide-react';
 import type {
   ScrapbookElement,
@@ -37,11 +38,37 @@ import {
   FONTS,
   THEMES,
   BUILTIN_STICKERS,
+  STICKER_CATEGORIES,
+  STICKER_SWATCHES,
+  getStickerThumbUrl,
   PATTERNS,
   PAGE_FRAMES,
   FRAME_STYLES,
+  type BuiltinStickerDef,
+  type StickerCategory,
 } from './scrapbookRenderer';
 import { compressImage } from './imageUtils';
+
+const StickerThumb = React.memo(function StickerThumb({
+  def,
+  overrideColor,
+}: {
+  def: BuiltinStickerDef;
+  overrideColor?: string;
+}) {
+  const src = useMemo(() => getStickerThumbUrl(def, overrideColor), [def, overrideColor]);
+  return (
+    <img
+      src={src}
+      alt={def.label}
+      width={40}
+      height={40}
+      loading="lazy"
+      decoding="async"
+      className="w-10 h-10 object-contain pointer-events-none select-none"
+    />
+  );
+});
 
 interface EditorPanelProps {
   page: ScrapbookPage | null;
@@ -84,11 +111,27 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
   onOpenMediaPool,
   onExportToLinimasa,
 }: EditorPanelProps) {
-  const [tab, setTab] = React.useState<'add' | 'props' | 'bg'>('add');
+  const [tab, setTab] = useState<'add' | 'props' | 'bg'>('add');
+  const [stickerCat, setStickerCat] = useState<'all' | StickerCategory>('all');
+  const [stickerSearch, setStickerSearch] = useState('');
+  const [stickerTint, setStickerTint] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bgImgInputRef = useRef<HTMLInputElement>(null);
 
   const selectedEl = page?.elements.find((e) => e.id === selectedId) || null;
+
+  const filteredStickers = useMemo(() => {
+    const q = stickerSearch.trim().toLowerCase();
+    return BUILTIN_STICKERS.filter((s) => {
+      if (!q && stickerCat !== 'all' && s.cat !== stickerCat) return false;
+      if (!q) return true;
+      return (
+        s.label.toLowerCase().includes(q) ||
+        s.id.toLowerCase().includes(q) ||
+        (s.tags && s.tags.toLowerCase().includes(q))
+      );
+    });
+  }, [stickerCat, stickerSearch]);
 
   // Auto-switch to properties tab when an element is selected
   React.useEffect(() => {
@@ -297,48 +340,123 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
               </div>
             </div>
 
-            {/* Stiker Bawaan */}
-            <div>
-              <p className="font-bold opacity-60 mb-2 uppercase tracking-wider text-[10px]">
-                Stiker & Hiasan
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                {BUILTIN_STICKERS.map((stk) => (
+            {/* Stiker & Aset Dekorasi Vektor (122 aset) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="font-bold opacity-60 uppercase tracking-wider text-[10px]">
+                  Dekorasi & Stiker ({BUILTIN_STICKERS.length})
+                </p>
+                <span className="text-[10px] opacity-55">{filteredStickers.length} tampil</span>
+              </div>
+
+              {/* Search dekorasi */}
+              <div className="relative">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
+                <input
+                  type="text"
+                  value={stickerSearch}
+                  onChange={(e) => setStickerSearch(e.target.value)}
+                  placeholder="Cari dekorasi..."
+                  className="field w-full !pl-7 !pr-7 !py-1.5 text-[11px] bg-[var(--chip)] text-[var(--fg)] border border-[var(--border)]"
+                />
+                {stickerSearch && (
                   <button
-                    key={stk.id}
-                    onClick={() =>
-                      onAddElement('sticker', {
-                        kind: 'builtin',
-                        name: stk.id,
-                        color: stk.color,
-                        w: stk.id === 'washi' ? 180 : 100,
-                        h: stk.id === 'washi' ? 46 : 100,
-                      } as Partial<StickerElement>)
-                    }
-                    className="p-2 rounded-xl bg-chip hover:bg-[var(--surface)] transition flex flex-col items-center gap-1"
+                    type="button"
+                    onClick={() => setStickerSearch('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100"
                   >
-                    <span className="text-xl">
-                      {stk.id === 'heart'
-                        ? '💖'
-                        : stk.id === 'star'
-                        ? '⭐'
-                        : stk.id === 'sparkle'
-                        ? '✨'
-                        : stk.id === 'flower'
-                        ? '🌸'
-                        : stk.id === 'washi'
-                        ? '🎀'
-                        : stk.id === 'pushpin'
-                        ? '📌'
-                        : stk.id === 'ribbon'
-                        ? '🎗️'
-                        : stk.id === 'moon'
-                        ? '🌙'
-                        : '☁️'}
-                    </span>
-                    <span className="text-[10px] truncate max-w-full">{stk.label}</span>
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+
+              {/* Kategori pills */}
+              <div className="flex flex-wrap gap-1">
+                {STICKER_CATEGORIES.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setStickerCat(c.id)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition ${
+                      stickerCat === c.id && !stickerSearch
+                        ? 'bg-accent text-white shadow-sm'
+                        : 'bg-chip opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    {c.label}
                   </button>
                 ))}
+              </div>
+
+              {/* Swatch warna cepat (Auto = warna asli tiap stiker) */}
+              <div className="flex items-center gap-1 flex-wrap py-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStickerTint('')}
+                  title="Warna asli (Auto)"
+                  className={`px-1.5 h-5 rounded-md text-[9px] font-bold border transition ${
+                    !stickerTint ? 'border-accent text-accent bg-accent/10' : 'border-[var(--border)] opacity-70'
+                  }`}
+                >
+                  Auto
+                </button>
+                {STICKER_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setStickerTint(hex)}
+                    title={hex}
+                    className={`w-4 h-4 rounded-full border border-black/20 transition-transform ${
+                      stickerTint === hex ? 'scale-125 ring-2 ring-accent' : 'hover:scale-110'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={stickerTint || '#ff6b8b'}
+                  onChange={(e) => setStickerTint(e.target.value)}
+                  title="Pilih warna bebas"
+                  className="w-5 h-5 rounded cursor-pointer border-0 p-0 bg-transparent"
+                />
+              </div>
+
+              {/* Grid thumbnail vektor asli */}
+              <div className="grid grid-cols-3 gap-1.5 max-h-80 overflow-y-auto pr-0.5">
+                {filteredStickers.length === 0 ? (
+                  <div className="col-span-3 py-8 text-center opacity-55 text-[11px]">
+                    Dekorasi tidak ditemukan.
+                  </div>
+                ) : (
+                  filteredStickers.map((stk) => {
+                    const useColor = stickerTint || stk.color;
+                    return (
+                      <button
+                        key={stk.id}
+                        type="button"
+                        onClick={() =>
+                          onAddElement('sticker', {
+                            kind: 'builtin',
+                            name: stk.id,
+                            color: useColor,
+                            w: stk.w || 96,
+                            h: stk.h || 96,
+                          } as Partial<StickerElement>)
+                        }
+                        className="p-2 rounded-xl bg-chip hover:bg-[var(--surface)] border border-transparent hover:border-accent/40 transition flex flex-col items-center gap-1 group"
+                        title={stk.label}
+                      >
+                        <div className="w-10 h-10 flex items-center justify-center group-hover:scale-110 transition-transform">
+                          <StickerThumb def={stk} overrideColor={stickerTint || undefined} />
+                        </div>
+                        <span className="text-[10px] leading-tight truncate max-w-full font-semibold opacity-85">
+                          {stk.label}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>
@@ -469,6 +587,62 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
                     className="w-full accent-accent"
                   />
                 </div>
+
+                {/* Transparansi (Opacity) untuk semua elemen */}
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="opacity-60 text-[10px]">
+                      Transparansi: {Math.round((selectedEl.opacity ?? 1) * 100)}%
+                    </label>
+                    {(selectedEl.opacity ?? 1) < 1 && (
+                      <button
+                        type="button"
+                        onClick={() => patchEl({ opacity: 1 }, true)}
+                        className="text-[10px] text-accent hover:underline"
+                      >
+                        100%
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="range"
+                    min={15}
+                    max={100}
+                    value={Math.round((selectedEl.opacity ?? 1) * 100)}
+                    onChange={(e) => patchEl({ opacity: (parseInt(e.target.value, 10) || 100) / 100 }, false)}
+                    onPointerUp={() => patchEl({}, true)}
+                    className="w-full accent-accent"
+                  />
+                </div>
+
+                {/* Elemen Spesifik: STIKER / DEKORASI */}
+                {selectedEl.type === 'sticker' && (selectedEl as StickerElement).kind !== 'asset' && (
+                  <div className="space-y-2 pt-2 border-t border-[var(--border)]">
+                    <div className="flex items-center justify-between">
+                      <label className="opacity-60 text-[10px]">Warna Dekorasi</label>
+                      <input
+                        type="color"
+                        value={(selectedEl as StickerElement).color || '#ff6b8b'}
+                        onChange={(e) => patchEl({ color: e.target.value }, false)}
+                        className="w-7 h-6 rounded-lg border-0 cursor-pointer"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {STICKER_SWATCHES.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => patchEl({ color: hex }, true)}
+                          className={`w-5 h-5 rounded-full border border-black/20 transition-transform ${
+                            (selectedEl as StickerElement).color === hex ? 'scale-125 ring-2 ring-accent' : 'hover:scale-110'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          title={hex}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Elemen Spesifik: FOTO */}
                 {selectedEl.type === 'photo' && (
@@ -667,8 +841,25 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
               </div>
             )}
 
-            <div>
-              <label className="opacity-60 text-[10px] block mb-1">Pola Kertas</label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="opacity-60 text-[10px]">Pola Kertas ({PATTERNS.length})</label>
+                {page.background.pattern !== 'none' && page.background.pattern !== 'paper' && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] opacity-60">Warna:</span>
+                    <input
+                      type="color"
+                      value={page.background.patternColor || '#d9c3a5'}
+                      onChange={(e) =>
+                        onUpdateBackground((bg) => {
+                          bg.patternColor = e.target.value;
+                        })
+                      }
+                      className="w-6 h-5 rounded border-0 cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
               <select
                 value={page.background.pattern}
                 onChange={(e) =>
@@ -687,8 +878,25 @@ export const ScrapbookEditorPanel = React.memo(function ScrapbookEditorPanel({
               </select>
             </div>
 
-            <div>
-              <label className="opacity-60 text-[10px] block mb-1">Bingkai Tepi Halaman</label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="opacity-60 text-[10px]">Bingkai Tepi Halaman ({PAGE_FRAMES.length})</label>
+                {page.background.frame !== 'none' && page.background.frame !== 'film_border' && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] opacity-60">Warna:</span>
+                    <input
+                      type="color"
+                      value={page.background.frameColor || '#ffffff'}
+                      onChange={(e) =>
+                        onUpdateBackground((bg) => {
+                          bg.frameColor = e.target.value;
+                        })
+                      }
+                      className="w-6 h-5 rounded border-0 cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
               <select
                 value={page.background.frame}
                 onChange={(e) =>

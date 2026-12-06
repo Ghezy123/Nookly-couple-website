@@ -18,7 +18,15 @@ export interface BaseElement {
   sourceMemoryId?: string; // Tautan ke ID Momen di Linimasa (jika diimpor)
 }
 
-export type FrameStyle = 'polaroid' | 'scalloped' | 'soft' | 'clean';
+export type FrameStyle =
+  | 'polaroid'
+  | 'scalloped'
+  | 'soft'
+  | 'clean'
+  | 'taped'
+  | 'pinned'
+  | 'film'
+  | 'stamp';
 
 export interface PhotoElement extends BaseElement {
   type: 'photo';
@@ -83,8 +91,28 @@ export type ScrapbookElement =
   | VoiceElement
   | LinkElement;
 
-export type BackgroundPattern = 'none' | 'polka' | 'grid' | 'paper' | 'lined';
-export type PageBorderFrame = 'none' | 'lace' | 'stitch';
+export type BackgroundPattern =
+  | 'none'
+  | 'polka'
+  | 'grid'
+  | 'paper'
+  | 'lined'
+  | 'check'
+  | 'stripe'
+  | 'diagonal'
+  | 'hearts_bg'
+  | 'stars_bg'
+  | 'dots_tiny'
+  | 'graph';
+export type PageBorderFrame =
+  | 'none'
+  | 'lace'
+  | 'stitch'
+  | 'double_line'
+  | 'corner_floral'
+  | 'film_border'
+  | 'scallop_edge'
+  | 'vintage_stamp';
 
 export interface PageBackground {
   type: 'solid' | 'gradient' | 'image';
